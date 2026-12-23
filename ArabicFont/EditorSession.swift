@@ -34,6 +34,23 @@ import SwiftUI
     func begin() { if gestureStart == nil { gestureStart = design } }
     func finish() { if let start = gestureStart, start != design { checkpoint(start) }; gestureStart = nil; flush() }
     func add(_ l: DesignLayer) { edit{$0.layers.append(l)}; selection = l.id; flush() }
+    func addParts(_ parts: [DesignLayer], replacing: Bool = false) {
+        guard !parts.isEmpty else {return}
+        let id = selection
+        edit { d in
+            if replacing, let id, let index = d.layers.firstIndex(where:{$0.id == id}) {
+                d.layers.replaceSubrange(index...index,with:parts)
+            }else {d.layers.append(contentsOf:parts)}
+        }
+        selection = parts.first?.id
+        flush()
+    }
+    func splitSelected(mode: PartsMode = .words) {
+        guard let l = selected,l.kind == .text else{return}
+        let parts = StickerParts.layers(l.text,mode:mode,style:l,colorful:false)
+        guard parts.count > 1 else{return}
+        addParts(parts,replacing:true)
+    }
     func remove() { guard let id = selection else { return }; edit{$0.layers.removeAll{$0.id == id}}; selection = design.layers.last?.id }
     func duplicate() { guard var l = selected else { return }; l.id = UUID(); l.x = min(0.9,l.x+0.05); l.y = min(0.9,l.y+0.05); add(l) }
     func reorder(_ step: Int) {

@@ -114,4 +114,56 @@ final class StudioTests:XCTestCase {
         XCTAssertNil(decoded.layers.first?.badge)
         XCTAssertEqual(decoded.layers.count,1)
     }
+
+    @MainActor func testIndependentWordsEmojiAndCatalog() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        let store = StudioStore(root:temp)
+        let d = StickerParts.design("صباح الخير",mode:.words)
+        XCTAssertEqual(d.layers.map(\.text),["صباح","الخير"])
+        XCTAssertNotEqual(d.layers[0].id,d.layers[1].id)
+        let session = EditorSession(d,store:store)
+        session.selection=d.layers[0].id
+        session.layer{$0.font=StudioFont.bold;$0.badge?.color=Ink(0xFF0000);$0.rotation=8}
+        XCTAssertEqual(session.design.layers[1],d.layers[1])
+        session.add(StickerParts.emoji("☀️"))
+        XCTAssertEqual(session.design.layers.count,3)
+        let img=ArtworkRenderer.sticker(session.design,store:store)
+        XCTAssertEqual(img.cgImage?.width,512)
+        XCTAssertNotNil(ArtworkRenderer.alphaBounds(try XCTUnwrap(img.cgImage)))
+        XCTAssertEqual(StickerParts.components("سطر أول\nسطر ثان",mode:.lines).count,2)
+        XCTAssertEqual(StickerParts.components("صباح الخير",mode:.phrase).count,1)
+        let templates=StickerTemplate.catalog()
+        XCTAssertGreaterThanOrEqual(templates.count,30)
+        XCTAssertTrue(templates.contains{$0.category=="ramadan"})
+        XCTAssertTrue(templates.contains{$0.category=="eid"})
+        XCTAssertTrue(templates.contains{$0.category=="dua"})
+        XCTAssertTrue(templates.allSatisfy{$0.design.transparent})
+        session.edit{$0.layers[0].text="صباح جميل"}
+        session.selection=d.layers[0].id
+        session.splitSelected()
+        XCTAssertEqual(session.design.layers.count,4)
+        session.undo()
+        XCTAssertEqual(session.design.layers.count,3)
+    }
+    @MainActor func testCalligraphyImportRecolorAndPersistence() throws {
+        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:temp)}
+        let store=StudioStore(root:temp)
+        let fmt=UIGraphicsImageRendererFormat();fmt.scale=1;fmt.opaque=false
+        let ui=UIGraphicsImageRenderer(size:CGSize(width:200,height:100),format:fmt).image{ctx in
+            UIColor.white.setFill();ctx.fill(CGRect(x:0,y:0,width:200,height:100))
+            UIColor.black.setFill();ctx.fill(CGRect(x:50,y:30,width:100,height:40))
+        }
+        let asset=try store.importCalligraphy(try XCTUnwrap(ui.pngData()),title:"رمضان")
+        XCTAssertEqual(StudioStore(root:temp).calligraphy.first?.title,"رمضان")
+        let stripped=try CalligraphyProcessing.removeLightBackground(try XCTUnwrap(store.image(asset.file)))
+        let cut=try XCTUnwrap(UIImage(data:stripped)?.cgImage)
+        let bounds=try XCTUnwrap(ArtworkRenderer.alphaBounds(cut))
+        XCTAssertLessThan(bounds.width,120)
+        var d=asset.design();d.layers[0].artworkTint=true;d.layers[0].gradient=true
+        let result=ArtworkRenderer.sticker(d,store:store)
+        XCTAssertEqual(result.cgImage?.width,512)
+        XCTAssertNotNil(ArtworkRenderer.alphaBounds(try XCTUnwrap(result.cgImage)))
+    }
 }

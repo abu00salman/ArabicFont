@@ -13,10 +13,10 @@ final class MessagesViewController: MSMessagesAppViewController, MSStickerBrowse
     override func willBecomeActive(with conversation:MSConversation) {super.willBecomeActive(with:conversation);reload()}
     private func reload() {
         var result:[MSSticker] = []
-        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.com.iramzi.arabicfont"),
+        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.com.iramzi.stickerpro"),
            let files = try? FileManager.default.contentsOfDirectory(at:group.appendingPathComponent("Stickers"),includingPropertiesForKeys:nil) {
             for url in files.filter({$0.pathExtension == "png"}).sorted(by:{$0.lastPathComponent < $1.lastPathComponent}) {
-                if let sticker = try? MSSticker(contentsOfFileURL:url,localizedDescription:"Arabic Font Pro") {result.append(sticker)}
+                if let sticker = try? MSSticker(contentsOfFileURL:url,localizedDescription:"Sticker Pro") {result.append(sticker)}
             }
         }
         let phrases = [("السلام عليكم",UIColor(red:0.1,green:0.38,blue:0.34,alpha:1)),("الحمد لله",UIColor.systemBlue),("صباح الخير",UIColor.systemOrange),("مبروك!",UIColor.systemPink),("شكراً",UIColor.systemPurple)]

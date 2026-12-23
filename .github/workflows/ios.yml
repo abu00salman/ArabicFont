@@ -1,7 +1,7 @@
-name: iOS test and unsigned IPA
+name: Sticker Pro — test and unsigned IPA
 on:
   push:
-    branches: [main]
+    branches: [sticker-pro]
     paths-ignore: ["README.md", "LICENSE"]
   workflow_dispatch:
 permissions:
@@ -33,15 +33,15 @@ jobs:
         run: bash scripts/build-ipa.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: ArabicFontPro-unsigned
+          name: StickerPro-unsigned
           path: dist/
       - name: Publish tested pre-release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/sticker-pro'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="ios-${GITHUB_SHA:0:12}"
-          gh release create "$TAG" dist/*.ipa dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Arabic Font Pro 1.1.0 (unsigned)" --notes "Unsigned device build; requires signing. App Group capability needed to share custom stickers with the Messages extension. Simulator unit tests passed; physical-device and WhatsApp testing still required." --prerelease
+          TAG="sticker-pro-${GITHUB_SHA:0:12}"
+          gh release create "$TAG" dist/*.ipa dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Sticker Pro 1.0.0 (unsigned)" --notes "Unsigned device build; requires signing. App Group capability needed to share custom stickers with the Messages extension. Simulator unit tests passed; physical-device and WhatsApp testing still required." --prerelease
       - uses: actions/upload-artifact@v4
         if: always()
         with:

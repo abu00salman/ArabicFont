@@ -1,40 +1,18 @@
-# Arabic Font Pro — الخط العربي الاحترافي
+# Sticker Pro — استوديو الملصقات والمخطوطات
+Native independent iOS app by iRaMzi © 2026. This branch is separate from Arabic Font Pro (main). Bundle ID: `com.iramzi.stickerpro`; version 1.0.0.
 
-Native iOS typography studio by **iRaMzi © 2026**. Arabic and English UI, offline-first, iOS 17+ with original iOS 26 Liquid Glass controls.
-
-## Features
-- 8 bundled Noto font faces (OFL 1.1), Arabic-capable Apple system fonts, search, favorites and preview; import TTF/OTF from Files.
-- Layered editable designs (text, photo and shapes), background photos/colors/gradients, transparency, native text shaping, Arabic diacritics, gradients, stroke, shadows, alignment and spacing.
-- Canvas drag, pinch and rotate; duplicate, hide, lock, reorder, undo/redo; local autosaved JSON projects.
-- Editable template collection and custom canvas sizes; export PNG, high quality JPEG, PDF and transparent 512×512 sticker PNG.
-- Sticker library, static WhatsApp pack transfer using WebP, Messages extension with built-in stickers and local App Group access to custom stickers.
-- No login, analytics or server. System Photos picker does not require access to the whole photo library. ProMotion minimum frame-duration opt-out is configured; actual refresh rate depends on the OS/device.
- 
-## Version 1.1.0
-- Native document picker imports and copies font files before registering, with success/error feedback and immediate selection. Actual Apple system text weights available.
-- Editable text badges (capsule, rounded or rectangle), gradients, padding, borders, shadows, board colors and photo backgrounds.
-- Four-color editable remembrance sticker template and a starter pack; edit, favorite, share, copy or select saved stickers.
-- Automatic transparent content crop, adjustable sticker size, 512×512 preview, proper WhatsApp static WebP payload, and single-sticker PNG sharing. Existing designs remain readable.
+- Create an editable sticker from a phrase, independent words, or independent lines. Select any part on the canvas or in the part strip. Add text, emoji, shapes and artwork; move, resize, rotate, arrange, lock, duplicate, undo and redo.
+- Per-layer font (including imported TTF/OTF), color, gradient, badge shape, background padding, border, shadow, opacity, letter and line spacing. Colorful preset styles.
+- 30 original editable typographic compositions for Ramadan, Eid, prayers, greetings and everyday expressions. Search, categories and favorites. Built from bundled OFL Noto fonts and system glyphs, not copied illustrations.
+- Import PNG/JPEG and other iOS-readable image formats, and first page of PDF. Import from Files or Photos. Recolor a flattened imported artwork by its alpha mask, apply gradient and border/shadow, remove light/white background, position or resize. Imported image art is a raster layer (not editable original text or independently segmented glyphs); the built-in templates are fully editable text/emoji layers.
+- Save local editable designs and stickers; trim and maximize transparent stickers; export 512 x 512 PNG/WebP; static WhatsApp pack of 3–30 stickers (installed WhatsApp must accept it); share single PNG; Messages app extension with App Groups entitlement for custom stickers.
+- Arabic/English, RTL, native Liquid Glass on iOS 26+ with earlier iOS fallback, no accounts or network needed for editing.
 
 ## Build
-Use macOS with **Xcode 26+** and XcodeGen (`brew install xcodegen`). 
-```sh
-xcodegen generate
-open ArabicFont.xcodeproj
-```
-Select an iOS simulator to run and test (scheme ArabicFont). To produce an unsigned device IPA:
-```sh
-bash scripts/build-ipa.sh
-```
-GitHub Actions is configured to run the simulator tests and publish a pre-release IPA only after passing the build and tests. See the **Actions** and **Releases** pages.
+Xcode 26+ and XcodeGen, macOS. Run `xcodegen generate` and choose ArabicFont scheme (internal module name retained for test compatibility). Run `bash scripts/build-ipa.sh` for `dist/StickerPro-1.0.0-unsigned.ipa`.
+The branch workflow publishes a pre-release only after simulator unit tests and device build pass.
+Unsigned IPA requires signing; for custom iMessage stickers use App Group `group.com.iramzi.stickerpro` in both signed targets.
+WhatsApp transfer, iMessage entitlement, imported external font compatibility and gesture UX still require physical-device testing.
 
-Unsigned IPA files cannot install until signed by a suitable certificate/profile. For iMessage custom sticker sharing, sign both the app and embedded extension with a provisioned App Group (`group.com.iramzi.arabicfont`). Change bundle identifiers and entitlement if using your own team; App Groups may be stripped or unsupported by some sideload tools. Built-in Messages stickers and PNG sharing are alternatives. WhatsApp must be installed and the user confirms adding the pack. Actual third-party interoperability and 120 Hz measurements require real-device testing.
-
-## Fonts and licenses
-Bundled Noto Kufi Arabic, Noto Naskh Arabic, Noto Sans Arabic and Noto Nastaliq Urdu (regular and bold) from the Debian Noto font distribution, under SIL OFL 1.1; source and license text in `ArabicFont/Resources/Fonts/LICENSE.txt`. Apple-installed fonts are not redistributed. The app depends on libwebp-Xcode 1.5.0 (BSD-style license). 
-Imported fonts are the user's responsibility; distribution is not enabled by the app.
-
-## Development checks
-Simulator XCTest coverage includes persisted edits, undo/redo, bundled font registration, export signatures, WebP-size validation, sticker storage and layer hit testing. Manual checks: Arabic and English, light/dark, multi-touch and selection on real iPhone/iPad; import legitimate TTF/OTF; transfer a 3-sticker pack to an installed WhatsApp; verify iMessage on provisioned device; profile real ProMotion devices with Instruments.
-
-All application source and original templates: iRaMzi © 2026. Third-party fonts and libraries retain their licenses.
+## Licensing
+Original source/templates/icon © iRaMzi 2026. Noto fonts SIL OFL 1.1 (see bundled LICENSE.txt). libwebp-Xcode BSD-style. Apple system fonts remain on the device. Import only assets authorized for your use.

@@ -4,10 +4,10 @@ import UniformTypeIdentifiers
 import UIKit
 
 enum StudioStyle {
-    static let teal = Color(red:0.09,green:0.35,blue:0.31)
-    static let gold = Color(red:0.77,green:0.58,blue:0.27)
+    static let teal = Color(red:0.32,green:0.22,blue:0.76)
+    static let gold = Color(red:0.99,green:0.66,blue:0.22)
     static let paper = Color(red:0.98,green:0.96,blue:0.91)
-    static let ink = Color(red:0.10,green:0.20,blue:0.18)
+    static let ink = Color(red:0.18,green:0.12,blue:0.35)
 }
 extension View {
     @ViewBuilder func studioGlass(interactive: Bool = false) -> some View {
@@ -313,9 +313,9 @@ struct SettingsView: View {
             Form {
                 Section {
                     VStack(spacing:9) {
-                        Text("ض").font(.custom("NotoKufiArabic-Bold",size:64)).foregroundStyle(.white).frame(width:98,height:98).background(StudioStyle.teal,in:RoundedRectangle(cornerRadius:26))
-                        Text("Arabic Font Pro").font(.title2.bold())
-                        Text("الخط العربي الاحترافي").font(.subheadline)
+                        Image(systemName:"face.smiling.inverse").font(.system(size:54,weight:.bold)).foregroundStyle(.white).frame(width:98,height:98).background(StudioStyle.teal,in:RoundedRectangle(cornerRadius:26))
+                        Text("Sticker Pro").font(.title2.bold())
+                        Text("استوديو الملصقات والمخطوطات").font(.subheadline)
                         Text("iRaMzi © 2026").font(.caption).foregroundStyle(.secondary)
                     }.frame(maxWidth:.infinity).padding(.vertical,18)
                 }

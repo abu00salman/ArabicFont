@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 import CoreText
 import ImageIO
+import CoreGraphics
 import UniformTypeIdentifiers
 
 enum StudioError: LocalizedError {
@@ -68,7 +69,7 @@ enum StudioFont {
     @Published private(set) var favorites: Set<String> = []
     private let folder: URL
     init(folder customFolder: URL? = nil, includeBundled: Bool = true, includeSystem: Bool = true) {
-        folder = customFolder ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("ArabicFont/Fonts",isDirectory:true)
+        folder = customFolder ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("StickerPro/Fonts",isDirectory:true)
         try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         favorites = Set(UserDefaults.standard.stringArray(forKey:"favoriteFonts") ?? [])
         faces = [
@@ -195,12 +196,13 @@ struct StickerRecord: Identifiable, Codable, Equatable {
 @MainActor final class StudioStore: ObservableObject {
     @Published private(set) var projects: [Design] = []
     @Published private(set) var stickers: [StickerRecord] = []
+    @Published private(set) var calligraphy: [CalligraphyAsset] = []
     @Published var error: String? = nil
     let root: URL
     private let cache = NSCache<NSString,UIImage>()
-    static let appGroup = "group.com.iramzi.arabicfont"
+    static let appGroup = "group.com.iramzi.stickerpro"
     init(root customRoot: URL? = nil) {
-        root = customRoot ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("ArabicFont",isDirectory:true)
+        root = customRoot ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("StickerPro",isDirectory:true)
         for url in [root,assets,projectDir,stickerDir] { do { try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true) } catch { self.error = error.localizedDescription } }
         if let files = try? FileManager.default.contentsOfDirectory(at:projectDir,includingPropertiesForKeys:nil) {
             projects = files.filter{$0.pathExtension == "json"}.compactMap { url in
@@ -210,6 +212,9 @@ struct StickerRecord: Identifiable, Codable, Equatable {
         }
         if let data = try? Data(contentsOf:root.appendingPathComponent("stickers.json")) {
             stickers = (try? JSONDecoder().decode([StickerRecord].self,from:data)) ?? []
+        }
+        if let data = try? Data(contentsOf:root.appendingPathComponent("calligraphy.json")) {
+            calligraphy = (try? JSONDecoder().decode([CalligraphyAsset].self,from:data)) ?? []
         }
         cache.totalCostLimit = 72 * 1024 * 1024
     }
@@ -241,6 +246,22 @@ struct StickerRecord: Identifiable, Codable, Equatable {
         try png.write(to:assets.appendingPathComponent(name),options:.atomic)
         cache.setObject(ui,forKey:name as NSString,cost:image.width*image.height*4)
         return (name,Double(image.width)/Double(image.height))
+    }
+    func importCalligraphy(_ data: Data, title: String) throws -> CalligraphyAsset {
+        let input = try CalligraphyProcessing.rasterData(data)
+        let (file,aspect) = try importImage(input)
+        let asset = CalligraphyAsset(file:file,title:title.isEmpty ? tr("مخطوطة مستوردة","Imported artwork") : title,aspect:aspect)
+        let next = [asset] + calligraphy
+        try JSONEncoder().encode(next).write(to:root.appendingPathComponent("calligraphy.json"),options:.atomic)
+        calligraphy = next
+        return asset
+    }
+    func removeCalligraphy(_ item: CalligraphyAsset) {
+        let next = calligraphy.filter{$0.id != item.id}
+        do {
+            try JSONEncoder().encode(next).write(to:root.appendingPathComponent("calligraphy.json"),options:.atomic)
+            calligraphy = next
+        } catch { self.error = error.localizedDescription }
     }
     func image(_ name: String?) -> UIImage? {
         guard let name else { return nil }

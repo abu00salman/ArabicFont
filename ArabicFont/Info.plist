@@ -10,7 +10,7 @@
 		<string>en</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Arabic Font Pro</string>
+	<string>Sticker Pro</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -69,8 +69,14 @@
 				<string>com.apple.truetype-collection</string>
 			</array>
 		</dict>
-	</array>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
+	    <dict>
+        <key>CFBundleTypeName</key><string>Calligraphy artwork</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>LSHandlerRank</key><string>Alternate</string>
+        <key>LSItemContentTypes</key><array><string>public.image</string><string>com.adobe.pdf</string></array>
+    </dict>
+    </array>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
 </dict>
 </plist>

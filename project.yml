@@ -8,8 +8,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
-    CURRENT_PROJECT_VERSION: 2
-    MARKETING_VERSION: 1.1.0
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 1.0.0
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -31,7 +31,7 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.iramzi.arabicfont
+        PRODUCT_BUNDLE_IDENTIFIER: com.iramzi.stickerpro
         INFOPLIST_FILE: ArabicFont/Info.plist
         CODE_SIGN_ENTITLEMENTS: ArabicFont/ArabicFont.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -52,7 +52,7 @@ targets:
           - Messages.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.iramzi.arabicfont.messages
+        PRODUCT_BUNDLE_IDENTIFIER: com.iramzi.stickerpro.messages
         INFOPLIST_FILE: MessagesExtension/Info.plist
         CODE_SIGN_ENTITLEMENTS: MessagesExtension/Messages.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
@@ -66,7 +66,7 @@ targets:
       - target: ArabicFont
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.iramzi.arabicfont.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.iramzi.stickerpro.tests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
   ArabicFont:

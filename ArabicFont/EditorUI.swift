@@ -16,6 +16,12 @@ struct EditorView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var tool = EditorTool.text
     @State private var chooseFont = false
+    @State private var choosingEmoji = false
+    @State private var choosingArtwork = false
+    @State private var addingParts = false
+    @State private var phraseInput = ""
+    @State private var partsMode = PartsMode.words
+    @State private var replacingParts = false
     @State private var export = false
     @State private var stickerExport = false
     @State private var editingText = false
@@ -45,19 +51,25 @@ struct EditorView: View {
                     .frame(maxHeight:.infinity)
                 if showPanel {
                     VStack(spacing:0) {
+                        partsStrip
+                        Divider()
                         HStack(spacing:10) {
-                            Button { let l = session.design.width == 512 ? Design.stickerText(tr("نص جديد","New text"),color:Ink(0x8E36B1)) : DesignLayer();session.add(l);tool = .text;editingText = true } label:{Label(tr("نص","Text"),systemImage:"plus")}
-                            PhotosPicker(selection:$photo,matching:.images){Label(tr("صورة","Photo"),systemImage:"photo.badge.plus")}
-                            Button { var l = DesignLayer(kind:.shape);l.color = .gold;session.add(l);tool = .paint } label:{Label(tr("شكل","Shape"),systemImage:"square.on.circle")}
-                            Spacer()
-                            Button { session.selection = nil;tool = .background } label:{Image(systemName:"rectangle.inset.filled")}.accessibilityLabel(tr("الخلفية","Background"))
+                            Button { phraseInput="";partsMode = .words;replacingParts=false;addingParts=true } label:{Label(tr("نص","Text"),systemImage:"plus")}
+                            Button { choosingEmoji=true } label:{Label(tr("إيموجي","Emoji"),systemImage:"face.smiling")}
+                            Button { choosingArtwork=true } label:{Label(tr("مخطوطة","Art"),systemImage:"scribble.variable")}
+                            Spacer(minLength:2)
+                            Menu {
+                                Button{var l=DesignLayer(kind:.shape);l.color=Ink(0xF2A328);session.add(l);tool = .paint}label:{Label(tr("شكل","Shape"),systemImage:"square.on.circle")}
+                                Button{session.selection=nil;tool = .background}label:{Label(tr("خلفية اللوحة","Canvas background"),systemImage:"rectangle.inset.filled")}
+                                Button{if let l=session.selected,l.kind == .text{phraseInput=l.text;partsMode = .words;replacingParts=true;addingParts=true}}label:{Label(tr("قسّم النص المحدد","Split selected text"),systemImage:"text.justify")}
+                            }label:{Image(systemName:"ellipsis.circle")}
                         }.font(.subheadline.weight(.semibold)).buttonStyle(.borderless).padding(.horizontal,16).padding(.vertical,10)
                         Divider()
                         toolPicker
                         Divider()
                         ScrollView {
                             VStack(alignment:.leading,spacing:13) { panel }.padding(.horizontal,17).padding(.vertical,13)
-                        }.frame(height:205)
+                        }.frame(height:215)
                     }.background(.regularMaterial,in:UnevenRoundedRectangle(topLeadingRadius:24,topTrailingRadius:24))
                 }
             }
@@ -68,7 +80,7 @@ struct EditorView: View {
                 ToolbarItemGroup(placement:.primaryAction){
                     Button {session.undo()} label:{Image(systemName:"arrow.uturn.backward")}.disabled(!session.canUndo).accessibilityLabel(tr("تراجع","Undo"))
                     Button {session.redo()} label:{Image(systemName:"arrow.uturn.forward")}.disabled(!session.canRedo).accessibilityLabel(tr("إعادة","Redo"))
-                    Button {export = true} label:{Image(systemName:"square.and.arrow.up")}.accessibilityLabel(tr("تصدير","Export"))
+                    Button {session.flush();stickerExport = true} label:{Image(systemName:"square.and.arrow.up")}.accessibilityLabel(tr("تصدير","Export"))
                     Menu {
                         Button{ name = session.design.title;editingTitle = true } label:{Label(tr("إعادة تسمية","Rename"),systemImage:"pencil")}
                         Button{ session.flush() } label:{Label(tr("حفظ الآن","Save now"),systemImage:"checkmark.circle")}
@@ -79,6 +91,16 @@ struct EditorView: View {
         }
         .sheet(isPresented:$chooseFont){ NavigationStack {FontBrowser(library:fonts,choose:{face in session.layer{$0.font = face.postScript}})} }
         .sheet(isPresented:$editingText){ textSheet }
+        .sheet(isPresented:$choosingEmoji){EmojiChooser{emoji in session.add(StickerParts.emoji(emoji));tool = .text}}
+        .sheet(isPresented:$choosingArtwork){
+            NavigationStack {
+                StickerCatalogView(store:store,open:{d in
+                    let parts=d.layers.map{old in var l=old;l.id=UUID();return l}
+                    session.addParts(parts);tool = .text;choosingArtwork=false
+                }).toolbar{ToolbarItem(placement:.cancellationAction){Button(tr("إغلاق","Close")){choosingArtwork=false}}}
+            }
+        }
+        .sheet(isPresented:$addingParts){partsEditor}
         .sheet(isPresented:$export){ ExportView(design:session.design,store:store) }
         .sheet(isPresented:$stickerExport){ StickerExportView(design:session.design,store:store) }
         .onChange(of:photo){_,item in loadPhoto(item,background:false)}
@@ -112,11 +134,19 @@ struct EditorView: View {
             case .text:
                 if l.kind == .text {
                     Button {editingText = true} label:{ HStack{Text(l.text).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading);Image(systemName:"pencil")}.padding(12).background(.background,in:RoundedRectangle(cornerRadius:12)) }.buttonStyle(.plain)
+                    HStack {
+                        Button(tr("تقسيم الكلمات","Split words")){phraseInput=l.text;partsMode = .words;replacingParts=true;addingParts=true}.buttonStyle(.bordered)
+                        Button(tr("نمط سريع","Quick style")){tool = .badge}.buttonStyle(.bordered)
+                    }
                     slider(tr("الحجم","Size"),session.binding(\.size,fallback:105),range:12...Double(session.design.width)*0.5,step:1)
                     Picker(tr("المحاذاة","Alignment"),selection:session.binding(\.alignment,fallback:.center)){ForEach(TextAlign.allCases,id:\.self){Text($0.label).tag($0)}}.pickerStyle(.segmented)
                 } else if l.kind == .shape {
                     Picker(tr("الشكل","Shape"),selection:session.binding(\.shape,fallback:.rounded)){ForEach(ShapeKind.allCases,id:\.self){Text($0.label).tag($0)}}.pickerStyle(.segmented)
-                } else { Text(tr("طبقة صورة","Photo layer")).font(.headline) }
+                } else {
+                    Text(l.name).font(.headline)
+                    Button{removeLightBackground()}label:{Label(tr("إزالة الخلفية الفاتحة","Remove light background"),systemImage:"wand.and.stars")}.buttonStyle(.bordered)
+                    PhotosPicker(selection:$photo,matching:.images){Label(tr("أضف صورة أخرى","Add another photo"),systemImage:"photo.badge.plus")}
+                }
             case .font:
                 if l.kind == .text {
                     Button {chooseFont = true} label:{ HStack{VStack(alignment:.leading){Text(l.text).font(StudioFont.preview(l.font,size:29)).lineLimit(2);Text(fonts.faces.first(where:{$0.id == l.font})?.display ?? l.font).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.forward")}.padding().background(.background,in:RoundedRectangle(cornerRadius:14)) }.buttonStyle(.plain)
@@ -128,7 +158,10 @@ struct EditorView: View {
                     slider(tr("الحجم","Size"),session.binding(\.size,fallback:105),range:12...Double(session.design.width)*0.5,step:1)
                 } else { Text(tr("اختر طبقة نص لتغيير الخط.","Select a text layer to change its font.")).foregroundStyle(.secondary) }
             case .paint:
-                if l.kind != .photo {
+                if l.kind == .photo {
+                    Toggle(tr("إعادة تلوين المخطوطة","Recolor artwork"),isOn:Binding(get:{session.selected?.artworkTint ?? false},set:{v in session.layer{$0.artworkTint=v}}))
+                }
+                if l.kind != .photo || l.artworkTint == true {
                     colorPicker(tr("اللون","Color"),session.binding(\.color,fallback:.dark))
                     palette(session.binding(\.color,fallback:.dark))
                     Toggle(tr("تدرج لوني","Gradient"),isOn:session.binding(\.gradient,fallback:false))
@@ -136,10 +169,10 @@ struct EditorView: View {
                 }
                 slider(tr("الشفافية","Opacity"),session.binding(\.opacity,fallback:1),range:0.05...1,step:0.01,percent:true)
             case .badge:
-                if l.kind == .text { badgePanel(l) }
-                else { Text(tr("اختر طبقة نصية لإضافة خلفية حول الحروف.","Select text to add a background around the words.")).foregroundStyle(.secondary) }
+                if l.kind != .shape { badgePanel(l) }
+                else { Text(tr("اختر نصاً أو مخطوطة لإضافة الخلفية.","Select text or artwork for a background.")).foregroundStyle(.secondary) }
             case .effects:
-                if l.kind != .photo {
+                if l.kind != .shape {
                     colorPicker(tr("لون الحدود","Outline color"),session.binding(\.outline,fallback:.white))
                     slider(tr("سماكة الحدود","Outline"),session.binding(\.outlineWidth,fallback:0),range:0...40,step:1)
                 }
@@ -231,7 +264,18 @@ struct EditorView: View {
     }
     private func badgePanel(_ l: DesignLayer) -> some View {
         VStack(alignment:.leading,spacing:12) {
-            Toggle(tr("خلفية حول النص","Text background"),isOn:Binding(get:{session.selected?.badge != nil},set:{ enabled in
+            if l.kind == .text {
+                Text(tr("أنماط سريعة","Quick styles")).font(.headline)
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:8) {
+                        ForEach(Array(StickerParts.colors.enumerated()),id:\.offset){_,ink in
+                            Button{session.layer{layer in var b=TextBadge();b.color=ink;b.secondary=ink;layer.badge=b;layer.color = .white;layer.gradient=false;layer.outlineWidth=0;layer.shadowRadius=6}}label:{Text(tr("نص","Aa")).font(.headline).foregroundStyle(.white).padding(.horizontal,15).padding(.vertical,9).background(ink.color,in:Capsule())}.buttonStyle(.plain)
+                        }
+                        Button{session.layer{layer in layer.badge=nil;layer.color = .black;layer.gradient=false;layer.outline = .white;layer.outlineWidth=5}}label:{Text(tr("بدون خلفية","No fill")).font(.caption.weight(.bold)).padding(9).background(.secondary.opacity(0.1),in:Capsule())}.buttonStyle(.plain)
+                    }
+                }
+            }
+            Toggle(tr("خلفية حول العنصر","Element background"),isOn:Binding(get:{session.selected?.badge != nil},set:{ enabled in
                 session.layer { layer in layer.badge = enabled ? (layer.badge ?? TextBadge()) : nil }
             }))
             if l.badge != nil {
@@ -247,9 +291,53 @@ struct EditorView: View {
                 if l.badge?.shape == .rounded { slider(tr("استدارة الزوايا","Corner roundness"),badgeBinding(\.roundness,fallback:0.3),range:0...0.5,step:0.01,percent:true) }
                 colorPicker(tr("لون إطار الخلفية","Badge border"),badgeBinding(\.border,fallback:.white))
                 slider(tr("سماكة الإطار","Border width"),badgeBinding(\.borderWidth,fallback:0),range:0...15,step:0.5)
-                Button(tr("نص أبيض عريض","Bold white text")){session.layer{$0.font = StudioFont.bold;$0.color = .white;$0.outlineWidth = 0}}.buttonStyle(.bordered)
+                if l.kind == .text { Button(tr("نص أبيض عريض","Bold white text")){session.layer{$0.font = StudioFont.bold;$0.color = .white;$0.outlineWidth = 0}}.buttonStyle(.bordered) }
             }
         }
+    }
+    private var partsStrip:some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:7) {
+                ForEach(session.design.layers) { l in
+                    Button{
+                        session.selection=l.id
+                        if tool == .background || tool == .layers {tool = .text}
+                    }label:{
+                        Label(l.name,systemImage:l.kind == .text ? "textformat" : l.kind == .photo ? "scribble.variable":"square.on.circle")
+                            .font(.caption.weight(.semibold)).lineLimit(1).padding(.horizontal,12).padding(.vertical,9)
+                            .foregroundStyle(session.selection == l.id ? .white : .primary)
+                            .background(session.selection == l.id ? StudioStyle.teal : .secondary.opacity(0.10),in:Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(session.selection == l.id ? .isSelected : [])
+                }
+                Button{phraseInput="";partsMode = .words;replacingParts=false;addingParts=true}label:{Image(systemName:"plus.circle.fill").font(.title2)}.buttonStyle(.plain)
+            }.padding(.horizontal,14).padding(.vertical,7)
+        }
+    }
+    private var partsEditor:some View {
+        NavigationStack{
+            ScrollView {
+                VStack(alignment:.leading,spacing:16){
+                    TextEditor(text:$phraseInput).font(.title2).frame(height:110).padding(8).background(.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:14))
+                    Picker(tr("تقسيم العبارة","Split phrase"),selection:$partsMode){ForEach(PartsMode.allCases){Text($0.title).tag($0)}}.pickerStyle(.segmented)
+                    Text(tr("الأجزاء: \(StickerParts.components(phraseInput,mode:partsMode).count)","Parts: \(StickerParts.components(phraseInput,mode:partsMode).count)")).font(.subheadline).foregroundStyle(.secondary)
+                    ArtworkCard(design:StickerParts.design(phraseInput,mode:partsMode),store:store).frame(height:220).frame(maxWidth:.infinity)
+                    Button{
+                        let style=replacingParts ? session.selected : nil
+                        let parts=StickerParts.layers(phraseInput,mode:partsMode,style:style)
+                        session.addParts(parts,replacing:replacingParts);tool = .text;addingParts=false
+                    }label:{Label(replacingParts ? tr("استبدال بالأجزاء","Replace with parts") : tr("إضافة الأجزاء","Add parts"),systemImage:"checkmark.circle").frame(maxWidth:.infinity).padding(10)}.primaryGlass()
+                        .disabled(StickerParts.components(phraseInput,mode:partsMode).isEmpty)
+                }.padding(20)
+            }.navigationTitle(tr("النص والأجزاء","Text & parts")).navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.cancellationAction){Button(tr("إلغاء","Cancel")){addingParts=false}}}
+        }
+    }
+    private func removeLightBackground(){
+        guard let layer=session.selected,let image=store.image(layer.image)else{return}
+        do{
+            let data=try CalligraphyProcessing.removeLightBackground(image)
+            let (name,_)=try store.importImage(data)
+            session.layer{$0.image=name}
+        }catch{message=error.localizedDescription}
     }
     private var textSheet: some View {
         NavigationStack {

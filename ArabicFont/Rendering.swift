@@ -80,7 +80,7 @@ import libwebp
             cg.beginTransparencyLayer(auxiliaryInfo:nil)
             switch l.kind {
             case .text:
-                let attributed = NSAttributedString(string:l.text,attributes:textAttributes(l,stroke:true))
+                let attributed = NSAttributedString(string:l.text,attributes:textAttributes(l))
                 var box = rect.insetBy(dx:0,dy:l.size*0.06)
                 if let badge = l.badge {
                     let path = badgePath(badge,rect:rect)
@@ -94,8 +94,12 @@ import libwebp
                 let measured = attributed.boundingRect(with:CGSize(width:box.width,height:100_000),options:options,context:nil)
                 if measured.height < box.height { box.origin.y += (box.height-measured.height)/2; box.size.height = measured.height+1 }
 
+                if l.outlineWidth > 0 {
+                    var outlineAttrs = textAttributes(l,color:l.outline.ui,stroke:true)
+                    outlineAttrs[.strokeWidth] = 100*l.outlineWidth/max(1,l.size)
+                    NSAttributedString(string:l.text,attributes:outlineAttrs).draw(with:box,options:options,context:nil)
+                }
                 if l.gradient {
-                    attributed.draw(with:box,options:options,context:nil)
                     // Mask gradient by the glyph alpha, leaving the stroke untouched.
                     let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
                     let size = box.size
@@ -107,10 +111,42 @@ import libwebp
                             gradient(ctx.cgContext,rect:local,from:l.color,to:l.secondary)
                         }
                         image.draw(in:box)
-                    }
+                    } else { attributed.draw(with:box,options:options,context:nil) }
                 } else { attributed.draw(with:box,options:options,context:nil) }
             case .photo:
-                if let image = store.image(l.image) { drawPhoto(image,in:rect,fill:false,cg:cg) }
+                if let image = store.image(l.image) {
+                    if let badge = l.badge {
+                        let bg = rect.insetBy(dx:-max(1,l.size*badge.horizontal*0.45),dy:-max(1,l.size*badge.vertical*0.45))
+                        let path = badgePath(badge,rect:bg)
+                        cg.saveGState();path.addClip()
+                        if badge.gradient {gradient(cg,rect:bg,from:badge.color,to:badge.secondary)}
+                        else {badge.color.ui.setFill();path.fill()}
+                        cg.restoreGState()
+                        if badge.borderWidth > 0 {badge.border.ui.setStroke();path.lineWidth=badge.borderWidth;path.stroke()}
+                    }
+                    if l.outlineWidth > 0 {
+                        let outline = image.withTintColor(l.outline.ui,renderingMode:.alwaysOriginal)
+                        for i in 0..<12 {
+                            let angle=Double(i)*Double.pi/6
+                            let shifted=rect.offsetBy(dx:cos(angle)*l.outlineWidth,dy:sin(angle)*l.outlineWidth)
+                            drawPhoto(outline,in:shifted,fill:false,cg:cg)
+                        }
+                    }
+                    if l.artworkTint == true {
+                        if l.gradient {
+                            let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+                            let local=CGRect(origin:.zero,size:rect.size)
+                            if local.width > 0 && local.height > 0 && local.width*local.height < 4_000_000 {
+                                let colored=UIGraphicsImageRenderer(size:local.size,format:format).image {ctx in
+                                    drawPhoto(image,in:local,fill:false,cg:ctx.cgContext)
+                                    ctx.cgContext.setBlendMode(.sourceIn)
+                                    gradient(ctx.cgContext,rect:local,from:l.color,to:l.secondary)
+                                }
+                                colored.draw(in:rect)
+                            }else{drawPhoto(image.withTintColor(l.color.ui,renderingMode:.alwaysOriginal),in:rect,fill:false,cg:cg)}
+                        }else{drawPhoto(image.withTintColor(l.color.ui,renderingMode:.alwaysOriginal),in:rect,fill:false,cg:cg)}
+                    }else{drawPhoto(image,in:rect,fill:false,cg:cg)}
+                }
             case .shape:
                 let path: UIBezierPath
                 switch l.shape {

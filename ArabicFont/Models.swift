@@ -79,10 +79,12 @@ struct DesignLayer: Identifiable, Codable, Equatable {
     var image: String? = nil
     var shape = ShapeKind.rounded
     var badge: TextBadge? = nil
+    var artworkTitle: String? = nil
+    var artworkTint: Bool? = nil
     var name: String {
         switch kind {
         case .text: return text.isEmpty ? tr("نص","Text") : String(text.prefix(42))
-        case .photo: return tr("صورة","Photo")
+        case .photo: return artworkTitle ?? tr("صورة","Photo")
         case .shape: return tr("شكل","Shape")
         }
     }
