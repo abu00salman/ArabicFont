@@ -10,6 +10,12 @@ Native iOS typography studio by **iRaMzi © 2026**. Arabic and English UI, offli
 - Sticker library, static WhatsApp pack transfer using WebP, Messages extension with built-in stickers and local App Group access to custom stickers.
 - No login, analytics or server. System Photos picker does not require access to the whole photo library. ProMotion minimum frame-duration opt-out is configured; actual refresh rate depends on the OS/device.
  
+## Version 1.1.0
+- Native document picker imports and copies font files before registering, with success/error feedback and immediate selection. Actual Apple system text weights available.
+- Editable text badges (capsule, rounded or rectangle), gradients, padding, borders, shadows, board colors and photo backgrounds.
+- Four-color editable remembrance sticker template and a starter pack; edit, favorite, share, copy or select saved stickers.
+- Automatic transparent content crop, adjustable sticker size, 512×512 preview, proper WhatsApp static WebP payload, and single-sticker PNG sharing. Existing designs remain readable.
+
 ## Build
 Use macOS with **Xcode 26+** and XcodeGen (`brew install xcodegen`). 
 ```sh

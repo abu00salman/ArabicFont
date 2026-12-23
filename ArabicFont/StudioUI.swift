@@ -64,12 +64,15 @@ struct ActionLabel: View {
 struct FontBrowser: View {
     @ObservedObject var library: FontLibrary
     var choose: ((FontFace)->Void)? = nil
+    var create: ((FontFace, String)->Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var sample = "جمال الحرف العربي"
     @State private var category = "all"
     @State private var importing = false
     @State private var message: String?
+    @State private var importResult: [FontFace] = []
+    @State private var importErrors: [String] = []
     private var categories: [(String,String)] { [
         ("all",tr("الكل","All")),("favorites",tr("المفضلة","Favorites")),("kufi",tr("كوفي","Kufi")),("naskh",tr("نسخ","Naskh")),("sans",tr("عصري","Modern")),("nastaliq",tr("نستعليق","Nastaliq")),("custom",tr("مستوردة","Imported")),("system",tr("النظام","System"))
     ] }
@@ -89,6 +92,23 @@ struct FontBrowser: View {
                         .background(.background,in:RoundedRectangle(cornerRadius:14))
                     Text(tr("\(library.faces.count) خطاً متاحاً على جهازك","\(library.faces.count) fonts on your device")).font(.footnote).foregroundStyle(.secondary)
                 }.padding(18).background(StudioStyle.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:22))
+                Button { importing = true } label:{
+                    Label(tr("استيراد خط من الملفات","Import fonts from Files"),systemImage:"plus.circle.fill")
+                        .font(.headline).frame(maxWidth:.infinity).padding(9)
+                }.primaryGlass()
+                if !importResult.isEmpty || !importErrors.isEmpty {
+                    VStack(alignment:.leading,spacing:8) {
+                        if !importResult.isEmpty {
+                            Label(tr("تمت إتاحة \(importResult.count) خط","\(importResult.count) font(s) available"),systemImage:"checkmark.circle.fill").font(.headline).foregroundStyle(StudioStyle.teal)
+                            Text(importResult.map(\.display).joined(separator:" • ")).font(.caption).textSelection(.enabled)
+                            if let first = importResult.first {
+                                Button(tr("استخدم الخط الآن","Use imported font")) { apply(first) }.buttonStyle(.borderedProminent)
+                            }
+                        }
+                        ForEach(Array(importErrors.enumerated()),id:\.offset) { _, error in Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+                        Button(tr("إخفاء","Dismiss")) { importResult = []; importErrors = [] }.font(.caption)
+                    }.frame(maxWidth:.infinity,alignment:.leading).padding(13).background(.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:15))
+                }
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:8) {
                         ForEach(categories,id:\.0) { pair in Button { category = pair.0 } label: {
@@ -101,12 +121,11 @@ struct FontBrowser: View {
                     ForEach(filtered) { face in
                         HStack(alignment:.center,spacing:12) {
                             Button {
-                                if let choose { choose(face); dismiss() }
-                                else { UIPasteboard.general.string = sample; message = tr("تم نسخ نص المعاينة. اختر الخط من المحرر لاستخدامه في التصميم.","Preview text copied. Choose a font in the editor to apply it.") }
+                                apply(face)
                             } label: {
                                 VStack(alignment:.leading,spacing:5) {
                                     Text(sample.isEmpty ? "جمال الحرف العربي" : sample)
-                                        .font(.custom(face.postScript,size:29)).lineLimit(2).minimumScaleFactor(0.55)
+                                        .font(StudioFont.preview(face.postScript,size:29)).lineLimit(2).minimumScaleFactor(0.55)
                                         .frame(maxWidth:.infinity,minHeight:52,alignment:.leading)
                                     HStack { Text(face.display).font(.caption.weight(.medium)).lineLimit(1); Spacer(); Text(face.categoryName).font(.caption2).foregroundStyle(.secondary) }
                                 }.foregroundStyle(.primary)
@@ -125,13 +144,44 @@ struct FontBrowser: View {
             if choose != nil { ToolbarItem(placement:.cancellationAction) { Button(tr("إغلاق","Close")) { dismiss() } } }
             ToolbarItem(placement:.primaryAction) { Button { importing = true } label:{ Label(tr("استيراد","Import"),systemImage:"square.and.arrow.down") } }
         }
-        .fileImporter(isPresented:$importing,allowedContentTypes:[UTType(filenameExtension:"ttf") ?? .data,UTType(filenameExtension:"otf") ?? .data],allowsMultipleSelection:true) { result in
-            do {
-                let urls = try result.get(); var added = 0; var errors:[String] = []
-                for url in urls { do { _ = try library.importFont(url); added += 1 } catch { errors.append(error.localizedDescription) } }
-                message = tr("تم استيراد \(added) خط","Imported \(added) font(s)") + (errors.isEmpty ? "" : "\n"+errors.joined(separator:"\n"))
-            } catch { message = error.localizedDescription }
+        .sheet(isPresented:$importing) {
+            FontDocumentPicker { urls in
+                var result: [FontFace] = []; var errors:[String] = []
+                for url in urls {
+                    do { result += try library.importFonts(url) }
+                    catch { errors.append(url.lastPathComponent + ": " + error.localizedDescription) }
+                }
+                importResult = result; importErrors = errors; search = ""
+                category = result.contains(where:{$0.imported}) ? "custom" : "all"
+                importing = false
+            } cancelled: { importing = false }
+            .ignoresSafeArea()
         }.alert(tr("الخطوط","Fonts"),isPresented:Binding(get:{message != nil},set:{if !$0 {message = nil}})) { Button(tr("تم","OK")){ message = nil } } message:{Text(message ?? "")}
+    }
+    private func apply(_ face: FontFace) {
+        if let choose { choose(face); dismiss() }
+        else if let create { create(face, sample.isEmpty ? "جمال الحرف العربي" : sample) }
+        else { UIPasteboard.general.string = sample; message = tr("تم نسخ النص","Text copied") }
+    }
+}
+struct FontDocumentPicker: UIViewControllerRepresentable {
+    let picked: ([URL]) -> Void
+    let cancelled: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        // Copy into our sandbox so iCloud/Files URLs and security-scoped bookmarks
+        // aren't retained or registered directly. Broad filtering allows mislabelled OTF files.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes:[.item],asCopy:true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller:UIDocumentPickerViewController,context:Context) {}
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        var parent: FontDocumentPicker
+        init(_ parent: FontDocumentPicker) { self.parent = parent }
+        func documentPicker(_ controller: UIDocumentPickerViewController,didPickDocumentsAt urls: [URL]) { parent.picked(urls) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { parent.cancelled() }
     }
 }
 struct ProjectHome: View {

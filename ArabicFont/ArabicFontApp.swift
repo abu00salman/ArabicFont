@@ -28,9 +28,15 @@ struct StudioRoot: View {
                 ProjectHome(store:store,open:{active = $0},new:{create = true})
                     .toolbar { ToolbarItem(placement:.primaryAction){Button{settings = true} label:{Image(systemName:"gearshape")}.accessibilityLabel(tr("الإعدادات","Settings"))} }
             }.tabItem { Label(tr("مشاريعي","Projects"),systemImage:"square.grid.2x2") }.tag(0)
-            NavigationStack { FontBrowser(library:fonts) }.tabItem {Label(tr("الخطوط","Fonts"),systemImage:"textformat")}.tag(1)
+            NavigationStack { FontBrowser(library:fonts,create:{face,sample in var d=Design.blank();d.layers[0].font=face.postScript;d.layers[0].text=sample;active=d}) }.tabItem {Label(tr("الخطوط","Fonts"),systemImage:"textformat")}.tag(1)
             NavigationStack { TemplatesView(store:store,open:{active = $0}) }.tabItem {Label(tr("القوالب","Templates"),systemImage:"rectangle.on.rectangle.angled")}.tag(2)
-            NavigationStack { StickerLibrary(store:store,create:{active = .blank(width:512,height:512,sticker:true)}) }.tabItem { Label(tr("الملصقات","Stickers"),systemImage:"face.smiling.inverse") }.tag(3)
+            NavigationStack { StickerLibrary(store:store,create:{active = .blank(width:512,height:512,sticker:true)},openDesign:{active=$0}) }.tabItem { Label(tr("الملصقات","Stickers"),systemImage:"face.smiling.inverse") }.tag(3)
+        }
+        .onOpenURL { url in
+            do {
+                let faces=try fonts.importFonts(url);tab=1
+                store.error=tr("تمت إتاحة الخطوط: ","Fonts available: ")+faces.map(\.display).joined(separator:", ")
+            } catch {store.error=error.localizedDescription}
         }
         .sheet(isPresented:$create){ CreateView { design in create = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.35){active = design} } }
         .sheet(isPresented:$settings){SettingsView()}

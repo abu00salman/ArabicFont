@@ -51,4 +51,67 @@ final class StudioTests:XCTestCase {
         XCTAssertNotEqual(d.id,DesignTemplate.all().first!.design.id)
         XCTAssertEqual(ArtworkRenderer.hit(CGPoint(x:540,y:464),in:d),d.layers.first?.id)
     }
+    @MainActor func testImportFontCopiesAndPersists() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = temp.appendingPathComponent("incoming.ttf")
+        let target = temp.appendingPathComponent("Fonts")
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        let bundled = try XCTUnwrap(Bundle.main.url(forResource:"NotoKufiArabic-Regular",withExtension:"ttf"))
+        try FileManager.default.copyItem(at:bundled,to:source)
+        let library = FontLibrary(folder:target,includeBundled:false,includeSystem:false)
+        let face = try library.importFont(source)
+        XCTAssertTrue(face.imported)
+        XCTAssertEqual(face.id,"NotoKufiArabic-Regular")
+        XCTAssertTrue(FileManager.default.fileExists(atPath:target.appendingPathComponent(try XCTUnwrap(face.file)).path))
+        try FileManager.default.removeItem(at:source)
+        let reopened = FontLibrary(folder:target,includeBundled:false,includeSystem:false)
+        XCTAssertEqual(reopened.faces.first(where:{$0.id == face.id})?.imported,true)
+        XCTAssertTrue(reopened.faces.contains(where:{$0.id == StudioFont.bold}))
+        XCTAssertThrowsError(try reopened.importData(Data("not a font".utf8),filename:"fake.otf"))
+    }
+    @MainActor func testBadgeStackAndStickerPayload() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        let store = StudioStore(root:temp)
+        let design = Design.dhikrStack()
+        XCTAssertEqual(design.layers.count,4)
+        XCTAssertTrue(design.layers.allSatisfy{$0.badge != nil})
+        XCTAssertEqual(design.layers.first?.font,StudioFont.bold)
+        let sticker = ArtworkRenderer.sticker(design,store:store,fill:0.94)
+        let cg = try XCTUnwrap(sticker.cgImage)
+        XCTAssertEqual(cg.width,512);XCTAssertEqual(cg.height,512)
+        let bounds = try XCTUnwrap(ArtworkRenderer.alphaBounds(cg))
+        XCTAssertGreaterThan(max(bounds.width,bounds.height),420)
+        XCTAssertLessThan(max(bounds.width,bounds.height),510)
+        XCTAssertTrue(bounds.minX >= 0 && bounds.minY >= 0)
+        store.save(design)
+        let record = try store.addSticker(sticker,title:design.title,designID:design.id)
+        let restored = try store.editableSticker(record)
+        XCTAssertEqual(restored.layers.count,4)
+        let revised = try store.addSticker(sticker,title:"revised",designID:design.id,replacing:record.id)
+        XCTAssertEqual(record.id,revised.id)
+        XCTAssertEqual(store.stickers.count,1)
+        for d in Design.dhikrSingles().prefix(2) {
+            store.save(d)
+            try store.addSticker(ArtworkRenderer.sticker(d,store:store),title:d.title,designID:d.id)
+        }
+        let data = try StickerTransfer.payload(store.stickers,title:"iRaMzi",store:store)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+        let images = try XCTUnwrap(json["stickers"] as? [[String:Any]])
+        XCTAssertEqual(images.count,3)
+        for item in images {
+            let webp = try XCTUnwrap(Data(base64Encoded:try XCTUnwrap(item["image_data"] as? String)))
+            XCTAssertTrue(webp.starts(with:Array("RIFF".utf8))); XCTAssertLessThanOrEqual(webp.count,100_000)
+        }
+        XCTAssertThrowsError(try StickerTransfer.payload([record],title:"single",store:store))
+    }
+    @MainActor func testLegacyDesignDecoding() throws {
+        var d = Design.blank();d.layers[0].badge = nil
+        let original = try JSONEncoder().encode(d)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with:original) as? [String:Any])
+        let decoded = try JSONDecoder().decode(Design.self,from:JSONSerialization.data(withJSONObject:obj))
+        XCTAssertNil(decoded.layers.first?.badge)
+        XCTAssertEqual(decoded.layers.count,1)
+    }
 }

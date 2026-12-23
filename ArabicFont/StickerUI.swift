@@ -1,75 +1,237 @@
 import SwiftUI
 import UIKit
 
-struct StickerLibrary:View {
-    @ObservedObject var store:StudioStore
-    let create:()->Void
-    @State private var selected:Set<UUID> = []
+struct StickerLibrary: View {
+    @ObservedObject var store: StudioStore
+    let create: () -> Void
+    let openDesign: (Design) -> Void
+    @State private var selected: Set<UUID> = []
     @State private var title = "iRaMzi Stickers"
-    @State private var message:String?
+    @State private var message: String?
     @State private var busy = false
-    @State private var shareFile:URL?
-    var body:some View {
+    @State private var selecting = false
+    @State private var detail: StickerRecord?
+    @State private var pendingEdit: Design?
+    @State private var favoriteOnly = false
+    @State private var confirmFill = false
+    private var visible: [StickerRecord] { store.stickers.filter{!favoriteOnly || $0.favorite == true} }
+    var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:18) {
-                VStack(alignment:.leading,spacing:9){
-                    SectionTitle(title:tr("ملصقات بتوقيعك","Stickers with your signature"),detail:tr("صمّم نصوصاً شفافة وأنشئ حزمة واتساب.","Design transparent text and create a WhatsApp pack."))
+                VStack(alignment:.leading,spacing:12) {
+                    SectionTitle(title:tr("استوديو الملصقات","Sticker studio"),detail:tr("اكتب، لوّن، وكبّر ملصقك ثم شاركه.","Write, style, size and share your sticker."))
                     Button(action:create){Label(tr("ملصق جديد","New sticker"),systemImage:"plus").frame(maxWidth:.infinity).padding(10)}.primaryGlass()
-                }.padding(18).background(StudioStyle.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:22))
-                if store.stickers.isEmpty {
-                    ContentUnavailableView(tr("لا توجد ملصقات","No stickers yet"),systemImage:"face.smiling",description:Text(tr("أنشئ ملصقاً أو صدّر تصميماً من المحرر.","Create a sticker or export a design from the editor.")))
-                } else {
+                    Button { openDesign(.dhikrStack()) } label: {
+                        HStack(spacing:12) {
+                            ArtworkCard(design:.dhikrStack(),store:store).frame(width:76,height:76)
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(tr("أذكار بألوان","Colorful remembrance")).font(.headline)
+                                Text(tr("أربع عبارات بخلفيات مستقلة • قابل للتعديل","Four editable colored phrases")).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName:"chevron.forward").font(.caption.weight(.semibold))
+                        }.padding(10).background(.background,in:RoundedRectangle(cornerRadius:16))
+                    }.buttonStyle(.plain)
+                    Button { addStarter(selectAll:true) } label:{Label(tr("أضف 4 ملصقات أذكار جاهزة","Add 4 ready-to-use stickers"),systemImage:"square.stack").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
+                }.padding(16).background(StudioStyle.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:22))
+                HStack {
+                    Text(tr("ملصقاتك","Your stickers")).font(.title2.bold())
+                    Spacer()
+                    Button {favoriteOnly.toggle()} label:{Image(systemName:favoriteOnly ? "heart.fill" : "heart")}.accessibilityLabel(tr("المفضلة","Favorites"))
+                    Button(selecting ? tr("تم","Done") : tr("اختيار للحزمة","Select pack")) {selecting.toggle()}
+                        .buttonStyle(.bordered)
+                }
+                if selecting {
                     HStack {
-                        Text(tr("اختر الملصقات للحزمة","Select stickers for a pack")).font(.headline)
+                        Text(tr("المحدد: \(selected.count)","Selected: \(selected.count)")).font(.caption.weight(.medium))
                         Spacer()
-                        Button(tr("الكل","All")){selected = Set(store.stickers.prefix(30).map(\.id))}
+                        Button(tr("الكل","All")){selected = Set(visible.prefix(30).map(\.id))}
                         Button(tr("إلغاء","Clear")){selected.removeAll()}
                     }.font(.subheadline)
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:12){
-                        ForEach(store.stickers){ s in
-                            VStack(alignment:.leading,spacing:5) {
-                                Button {
-                                    if selected.contains(s.id){selected.remove(s.id)}
-                                    else if selected.count < 30{selected.insert(s.id)}
-                                }label:{
-                                    ZStack(alignment:.topTrailing){
-                                        Checkerboard().frame(height:110).clipShape(RoundedRectangle(cornerRadius:14))
-                                        if let ui = store.stickerImage(s){Image(uiImage:ui).resizable().scaledToFit().padding(6)}
-                                        Image(systemName:selected.contains(s.id) ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(selected.contains(s.id) ? StudioStyle.teal : .secondary).padding(6)
-                                    }.frame(height:110).overlay{RoundedRectangle(cornerRadius:14).strokeBorder(selected.contains(s.id) ? StudioStyle.teal : .clear,lineWidth:2)}
-                                }.buttonStyle(.plain)
-                                HStack{
-                                    Text(s.title).font(.caption).lineLimit(1)
-                                    Spacer()
-                                    Menu{
-                                        ShareLink(item:store.stickerDir.appendingPathComponent(s.file)){Label(tr("مشاركة PNG","Share PNG"),systemImage:"square.and.arrow.up")}
-                                        Button(role:.destructive){store.removeSticker(s);selected.remove(s.id)}label:{Label(tr("حذف","Delete"),systemImage:"trash")}
-                                    }label:{Image(systemName:"ellipsis").font(.caption)}
-                                }
-                            }
-                        }
+                }
+                if visible.isEmpty {
+                    ContentUnavailableView(tr("لا توجد ملصقات","No stickers yet"),systemImage:"face.smiling",description:Text(tr("أنشئ ملصقاً أو أضف مجموعة الأذكار.","Create a sticker or add the remembrance pack.")))
+                } else {
+                    LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],spacing:15){
+                        ForEach(visible){ s in stickerCard(s) }
                     }
-                    Divider()
-                    SectionTitle(title:tr("حزمة واتساب","WhatsApp pack"),detail:tr("اختر من 3 إلى 30 ملصقاً ثابتاً","Select 3–30 static stickers"))
+                }
+                Divider()
+                VStack(alignment:.leading,spacing:12) {
+                    SectionTitle(title:tr("حزمة واتساب","WhatsApp pack"),detail:tr("واتساب يطلب 3–30 ملصقاً في الحزمة. يمكن مشاركة ملصق واحد كصورة PNG من معاينته.","WhatsApp requires 3–30 stickers in a pack. Share a single sticker as PNG from its preview."))
                     TextField(tr("اسم الحزمة","Pack name"),text:$title).textFieldStyle(.roundedBorder)
                     Button {
-                        busy = true
-                        Task { @MainActor in
-                            defer {busy = false}
-                            do {try await StickerTransfer.send(store.stickers.filter{selected.contains($0.id)},title:title,store:store)}
-                            catch{message = error.localizedDescription}
-                        }
+                        if selected.count < 3 { confirmFill = true }
+                        else { send() }
                     } label:{
-                        HStack { if busy {ProgressView()};Label(tr("إرسال إلى واتساب","Add to WhatsApp"),systemImage:"message.fill");Text("• \(selected.count)") }.frame(maxWidth:.infinity).padding(10)
-                    }.primaryGlass().disabled(!(3...30).contains(selected.count) || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || busy)
-                    Divider()
-                    SectionTitle(title:"iMessage",detail:tr("استخدم ملحق الملصقات من قائمة التطبيقات في الرسائل، أو شارك PNG.","Open the sticker extension from the Messages app drawer, or share a PNG."))
-                    if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:StudioStore.appGroup) == nil {
-                        Text(tr("الملحق يحتاج توقيعاً صالحاً يدعم App Groups للوصول إلى الملصقات المخصصة.","The extension needs valid App Groups signing to access custom stickers.")).font(.footnote).foregroundStyle(.secondary)
-                    }
+                        HStack { if busy {ProgressView()};Label(tr("إضافة الحزمة إلى واتساب","Add pack to WhatsApp"),systemImage:"message.fill");Text("· \(selected.count)") }.frame(maxWidth:.infinity).padding(10)
+                    }.primaryGlass().disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }.padding(16).background(.secondary.opacity(0.075),in:RoundedRectangle(cornerRadius:19))
+                SectionTitle(title:"iMessage",detail:tr("شارك PNG مباشرة، أو استخدم ملحق التطبيق في الرسائل.","Share a PNG directly or use the Messages app extension."))
+                if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:StudioStore.appGroup) == nil {
+                    Text(tr("عند التوقيع الجانبي قد لا تتوفر صلاحية App Groups؛ مشاركة PNG لا تحتاجها.","Sideload signing may remove App Groups; PNG sharing does not require them.")).font(.footnote).foregroundStyle(.secondary)
                 }
             }.padding(18)
         }.navigationTitle(tr("ملصقات","Stickers"))
+        .sheet(item:$detail,onDismiss:{
+            if let design = pendingEdit {pendingEdit = nil; openDesign(design)}
+        }) { s in
+            StickerDetail(sticker:s,store:store,edit:{
+                do {pendingEdit = try store.editableSticker(s);detail = nil}
+                catch {message = error.localizedDescription}
+            },select:{
+                if selected.count < 30 { selected.insert(s.id); selecting = true; detail = nil } else { message = tr("الحد الأقصى ٣٠ ملصقاً.","Maximum 30 stickers.") }
+            })
+        }
+        .confirmationDialog(tr("إكمال الحزمة","Complete pack"),isPresented:$confirmFill,titleVisibility:.visible) {
+            Button(tr("إضافة ملصقات جاهزة حتى يصبح العدد 3","Add ready-made stickers to reach 3")) {
+                addStarter(selectAll:false); selecting = true
+            }
+            if let single = store.stickers.first(where:{selected.contains($0.id)}) {
+                Button(tr("معاينة ومشاركة الملصق المحدد","Preview & share selected sticker")){detail = single}
+            }
+            Button(tr("إلغاء","Cancel"),role:.cancel){}
+        } message:{Text(tr("يقبل واتساب حزمة من ثلاثة ملصقات على الأقل. اختر ملصقات إضافية ثم اضغط إرسال.","WhatsApp requires a pack of at least three stickers. Add more, then tap send."))}
         .alert(tr("الملصقات","Stickers"),isPresented:Binding(get:{message != nil},set:{if !$0{message = nil}})){Button(tr("تم","OK")){message = nil}} message:{Text(message ?? "")}
+    }
+    private func stickerCard(_ s: StickerRecord) -> some View {
+        VStack(alignment:.leading,spacing:7) {
+            Button {
+                if selecting {
+                    if selected.contains(s.id){selected.remove(s.id)}
+                    else if selected.count < 30{selected.insert(s.id)}
+                } else {detail = s}
+            } label:{
+                ZStack(alignment:.topTrailing){
+                    Checkerboard().clipShape(RoundedRectangle(cornerRadius:16))
+                    if let ui = store.stickerImage(s){Image(uiImage:ui).resizable().scaledToFit().padding(5)}
+                    if selecting || selected.contains(s.id) {
+                        Image(systemName:selected.contains(s.id) ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(selected.contains(s.id) ? StudioStyle.teal : .secondary).padding(8)
+                    } else if s.favorite == true {Image(systemName:"heart.fill").foregroundStyle(.pink).padding(8)}
+                }.frame(height:145).overlay{RoundedRectangle(cornerRadius:16).strokeBorder(selected.contains(s.id) ? StudioStyle.teal : .clear,lineWidth:2)}
+            }.buttonStyle(.plain)
+            HStack {
+                Text(s.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                Spacer()
+                Menu {
+                    Button {detail=s} label:{Label(tr("معاينة","Preview"),systemImage:"eye")}
+                    Button {do {openDesign(try store.editableSticker(s))}catch{message=error.localizedDescription}} label:{Label(tr("تحرير الملصق","Edit sticker"),systemImage:"pencil")}
+                    Button {store.toggleStickerFavorite(s)} label:{Label(tr("المفضلة","Favorite"),systemImage:"heart")}
+                    ShareLink(item:store.stickerDir.appendingPathComponent(s.file)){Label(tr("مشاركة PNG","Share PNG"),systemImage:"square.and.arrow.up")}
+                    Button(role:.destructive){store.removeSticker(s);selected.remove(s.id)}label:{Label(tr("حذف","Delete"),systemImage:"trash")}
+                } label:{Image(systemName:"ellipsis.circle").font(.title3)}
+            }
+        }
+    }
+    private func addStarter(selectAll: Bool) {
+        do {
+            for design in Design.dhikrSingles() {
+                if !selectAll && selected.count >= 3 {break}
+                let record: StickerRecord
+                if let existing = store.stickers.first(where:{$0.title == design.title}) {record = existing}
+                else {
+                    store.save(design)
+                    record = try store.addSticker(ArtworkRenderer.sticker(design,store:store),title:design.title,designID:design.id)
+                }
+                if selected.count < 30 {selected.insert(record.id)}
+            }
+            selecting = true
+        } catch {message = error.localizedDescription}
+    }
+    private func send() {
+        busy = true
+        Task { @MainActor in
+            defer {busy = false}
+            do {
+                try await StickerTransfer.send(store.stickers.filter{selected.contains($0.id)},title:title,store:store)
+            } catch {message = error.localizedDescription}
+        }
+    }
+}
+struct StickerDetail: View {
+    let sticker: StickerRecord
+    @ObservedObject var store: StudioStore
+    let edit: () -> Void
+    let select: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing:18) {
+                    ZStack {
+                        Checkerboard().clipShape(RoundedRectangle(cornerRadius:22))
+                        if let ui=store.stickerImage(sticker) { Image(uiImage:ui).resizable().scaledToFit().padding(4) }
+                    }.frame(height:280)
+                    Text(sticker.title).font(.title3.bold())
+                    Text("iRaMzi • 512 × 512").font(.caption).foregroundStyle(.secondary)
+                    Button(action:edit){Label(tr("تحرير الملصق","Edit sticker"),systemImage:"pencil").frame(maxWidth:.infinity).padding(9)}.primaryGlass()
+                    ShareLink(item:store.stickerDir.appendingPathComponent(sticker.file)){Label(tr("مشاركة ملصق واحد PNG","Share one sticker PNG"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity).padding(9)}.buttonStyle(.bordered)
+                    Button {
+                        if let png=store.stickerImage(sticker)?.pngData() {UIPasteboard.general.setData(png,forPasteboardType:"public.png");copied=true}
+                    }label:{Label(copied ? tr("تم النسخ","Copied") : tr("نسخ الصورة الشفافة","Copy transparent image"),systemImage:copied ? "checkmark" : "doc.on.doc").frame(maxWidth:.infinity).padding(8)}.buttonStyle(.bordered)
+                    Button(action:select){Label(tr("اختيار لحزمة واتساب","Select for WhatsApp pack"),systemImage:"square.stack").frame(maxWidth:.infinity).padding(8)}.buttonStyle(.bordered)
+                    Button {store.toggleStickerFavorite(sticker)} label:{Label(store.stickers.first(where:{$0.id == sticker.id})?.favorite == true ? tr("إزالة من المفضلة","Remove favorite") : tr("إضافة للمفضلة","Add favorite"),systemImage:"heart")}
+                    if sticker.designID == nil {Text(tr("هذا ملصق محفوظ من إصدار سابق. يمكن تحريره كصورة؛ النص الأصلي غير موجود.","Older sticker: editable as an image, not as original text layers.")).font(.caption).foregroundStyle(.secondary)}
+                }.padding(20)
+            }.navigationTitle(tr("معاينة الملصق","Sticker preview")).navigationBarTitleDisplayMode(.inline)
+            .toolbar{ToolbarItem(placement:.confirmationAction){Button(tr("تم","Done")){dismiss()}}}
+        }
+    }
+}
+struct StickerExportView: View {
+    let design: Design
+    let store: StudioStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var fill = 0.92
+    @State private var trim = true
+    @State private var preview: UIImage?
+    @State private var shareURL: URL?
+    @State private var message: String?
+    @State private var saved: StickerRecord?
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:18) {
+                    ZStack {
+                        Checkerboard().clipShape(RoundedRectangle(cornerRadius:21))
+                        if let preview {Image(uiImage:preview).resizable().scaledToFit()}
+                    }.frame(height:260)
+                    Text(tr("معاينة بالحجم النهائي 512 × 512","Final 512 × 512 preview")).font(.headline)
+                    Toggle(tr("قص الفراغ الشفاف تلقائياً","Auto-trim transparent margins"),isOn:$trim).disabled(!design.transparent)
+                    HStack {Text(tr("حجم الملصق","Sticker size"));Spacer();Text("\(Int(fill*100))%").monospacedDigit().foregroundStyle(.secondary)}
+                    Slider(value:$fill,in:0.35...0.96,step:0.01)
+                    HStack {
+                        Button(tr("احتواء","Fit")){fill = 0.76}
+                        Spacer()
+                        Button(tr("ملء المساحة","Maximize")){fill = 0.96}
+                    }.buttonStyle(.bordered)
+                    Button {
+                        do {
+                            let output = ArtworkRenderer.sticker(design,store:store,fill:fill,trim:trim)
+                            let existing = store.stickers.first(where:{$0.designID == design.id})
+                            store.save(design)
+                            saved = try store.addSticker(output,title:design.title,designID:design.id,replacing:existing?.id)
+                            message = tr("تم حفظ الملصق. افتح قسم الملصقات لإضافته إلى واتساب.","Sticker saved. Open Stickers to add it to WhatsApp.")
+                        } catch {message=error.localizedDescription}
+                    }label:{Label(saved == nil ? tr("حفظ في ملصقاتي","Save to my stickers") : tr("تحديث الملصق","Update sticker"),systemImage:"checkmark.circle").frame(maxWidth:.infinity).padding(9)}.primaryGlass()
+                    if let shareURL {
+                        ShareLink(item:shareURL){Label(tr("مشاركة PNG الآن","Share PNG now"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity).padding(9)}.buttonStyle(.bordered)
+                    }
+                    Text(tr("يُحافظ على الألوان والشفافية، مع تكبير المحتوى داخل 512 بكسل. تطبيقات المحادثة هي التي تحدد حجم عرضه النهائي.","Colors and alpha are retained while maximizing content within 512 px. Chat apps determine the final display size.")).font(.caption).foregroundStyle(.secondary)
+                }.padding(20)
+            }.navigationTitle(tr("تصدير ملصق","Sticker export")).navigationBarTitleDisplayMode(.inline)
+            .toolbar{ToolbarItem(placement:.confirmationAction){Button(tr("تم","Done")){dismiss()}}}
+            .task(id:"\(fill)-\(trim)") {
+                try? await Task.sleep(nanoseconds:90_000_000)
+                guard !Task.isCancelled else {return}
+                let output = ArtworkRenderer.sticker(design,store:store,fill:fill,trim:trim)
+                preview = output
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("ArabicFont-\(UUID().uuidString).png")
+                do {guard let data=output.pngData() else {throw StudioError.invalidExport};try data.write(to:url);shareURL=url}
+                catch {shareURL=nil;message=error.localizedDescription}
+            }
+            .alert(tr("الملصقات","Stickers"),isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button(tr("تم","OK")){message=nil}}message:{Text(message ?? "")}
+        }
     }
 }

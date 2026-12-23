@@ -5,7 +5,7 @@ import libwebp
 
 @MainActor enum ArtworkRenderer {
     static func textAttributes(_ l: DesignLayer, color: UIColor? = nil, stroke: Bool = false) -> [NSAttributedString.Key:Any] {
-        let font = UIFont(name:l.font,size:l.size) ?? UIFont.systemFont(ofSize:l.size,weight:.semibold)
+        let font = StudioFont.ui(l.font,size:l.size)
         let p = NSMutableParagraphStyle()
         let rtl = l.text.unicodeScalars.first(where:{ CharacterSet.letters.contains($0) }).map{ (0x0600...0x08FF).contains($0.value) } ?? false
         p.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
@@ -20,13 +20,30 @@ import libwebp
     static let options: NSStringDrawingOptions = [.usesLineFragmentOrigin,.usesFontLeading]
     static func bounds(_ l: DesignLayer, in d: Design) -> CGRect {
         let width = max(12,l.width*Double(d.width))
-        let height: Double
-        if l.kind == .text {
-            let text = NSAttributedString(string:l.text.isEmpty ? " " : l.text,attributes:textAttributes(l))
-            let measured = text.boundingRect(with:CGSize(width:width,height:100_000),options:options,context:nil)
-            height = max(l.size*1.15,ceil(measured.height)+l.size*0.23+l.outlineWidth*2)
-        } else { height = max(3,l.height*Double(d.width)) }
+        if l.kind != .text {
+            let height = max(3,l.height*Double(d.width))
+            return CGRect(x:-width/2,y:-height/2,width:width,height:height)
+        }
+        let text = NSAttributedString(string:l.text.isEmpty ? " " : l.text,attributes:textAttributes(l))
+        if let badge = l.badge {
+            let px = l.size*badge.horizontal + l.outlineWidth*0.5
+            let py = l.size*badge.vertical + l.outlineWidth*0.5
+            let available = max(12,width-px*2)
+            let measured = text.boundingRect(with:CGSize(width:available,height:100_000),options:options,context:nil)
+            let w = min(width,max(l.size,ceil(measured.width)+px*2+4))
+            let h = max(l.size*0.9,ceil(measured.height))+py*2
+            return CGRect(x:-w/2,y:-h/2,width:w,height:h)
+        }
+        let measured = text.boundingRect(with:CGSize(width:width,height:100_000),options:options,context:nil)
+        let height = max(l.size*1.15,ceil(measured.height)+l.size*0.23+l.outlineWidth*2)
         return CGRect(x:-width/2,y:-height/2,width:width,height:height)
+    }
+    private static func badgePath(_ badge: TextBadge, rect: CGRect) -> UIBezierPath {
+        switch badge.shape {
+        case .capsule: return UIBezierPath(roundedRect:rect,cornerRadius:min(rect.width,rect.height)/2)
+        case .rounded: return UIBezierPath(roundedRect:rect,cornerRadius:min(rect.width,rect.height)*max(0,min(0.5,badge.roundness)))
+        case .rectangle: return UIBezierPath(rect:rect)
+        }
     }
     static func transform(_ l: DesignLayer, in d: Design) -> CGAffineTransform {
         CGAffineTransform(translationX:l.x*Double(d.width),y:l.y*Double(d.height))
@@ -63,8 +80,20 @@ import libwebp
             cg.beginTransparencyLayer(auxiliaryInfo:nil)
             switch l.kind {
             case .text:
-                let box = rect.insetBy(dx:0,dy:l.size*0.06)
                 let attributed = NSAttributedString(string:l.text,attributes:textAttributes(l,stroke:true))
+                var box = rect.insetBy(dx:0,dy:l.size*0.06)
+                if let badge = l.badge {
+                    let path = badgePath(badge,rect:rect)
+                    cg.saveGState(); path.addClip()
+                    if badge.gradient { gradient(cg,rect:rect,from:badge.color,to:badge.secondary) }
+                    else { badge.color.ui.setFill(); path.fill() }
+                    cg.restoreGState()
+                    if badge.borderWidth > 0 { badge.border.ui.setStroke(); path.lineWidth = badge.borderWidth; path.stroke() }
+                    box = rect.insetBy(dx:l.size*badge.horizontal,dy:l.size*badge.vertical)
+                }
+                let measured = attributed.boundingRect(with:CGSize(width:box.width,height:100_000),options:options,context:nil)
+                if measured.height < box.height { box.origin.y += (box.height-measured.height)/2; box.size.height = measured.height+1 }
+
                 if l.gradient {
                     attributed.draw(with:box,options:options,context:nil)
                     // Mask gradient by the glyph alpha, leaving the stroke untouched.
@@ -124,14 +153,53 @@ import libwebp
             ctx.cgContext.scaleBy(x:scale,y:scale); draw(d,in:ctx.cgContext,store:store,transparent:transparent)
         }
     }
-    static func sticker(_ d: Design, store: StudioStore) -> UIImage {
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
-        return UIGraphicsImageRenderer(size:CGSize(width:512,height:512),format:format).image { ctx in
-            let s = 472/max(d.size.width,d.size.height)
-            ctx.cgContext.translateBy(x:(512-d.size.width*s)/2,y:(512-d.size.height*s)/2)
-            ctx.cgContext.scaleBy(x:s,y:s)
-            draw(d,in:ctx.cgContext,store:store,transparent:true)
+    static func sticker(_ d: Design, store: StudioStore, fill: CGFloat = 0.92, trim: Bool = true) -> UIImage {
+        // Render at a higher resolution, then trim only transparent pixels. A deliberately
+        // colored canvas remains intact, while a small phrase can use nearly all 512px.
+        let scale = 1024/max(d.size.width,d.size.height)
+        let artwork = image(d,store:store,scale:scale,transparent:d.transparent)
+        return normalizedSticker(artwork,fill:fill,trim:trim && d.transparent)
+    }
+    static func alphaBounds(_ image: CGImage) -> CGRect? {
+        let w = image.width,h = image.height
+        guard w > 0 && h > 0 && w*h <= 16_000_000 else { return nil }
+        var bytes = [UInt8](repeating:0,count:w*h*4)
+        let success = bytes.withUnsafeMutableBytes { data -> Bool in
+            guard let cg = CGContext(data:data.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {return false}
+            cg.draw(image,in:CGRect(x:0,y:0,width:w,height:h)); return true
         }
+        guard success else { return nil }
+        var minX=w,minY=h,maxX = -1,maxY = -1
+        for y in 0..<h { for x in 0..<w where bytes[(y*w+x)*4+3] > 4 {
+            minX=min(minX,x);minY=min(minY,y);maxX=max(maxX,x);maxY=max(maxY,y)
+        } }
+        guard maxX >= minX && maxY >= minY else { return nil }
+        return CGRect(x:minX,y:minY,width:maxX-minX+1,height:maxY-minY+1)
+    }
+    static func normalizedSticker(_ source: UIImage, fill: CGFloat = 0.92, trim: Bool = true) -> UIImage {
+        var input = source
+        if trim, let cg = source.cgImage, let alpha = alphaBounds(cg) {
+            let padded = alpha.insetBy(dx:-2,dy:-2).intersection(CGRect(x:0,y:0,width:cg.width,height:cg.height))
+            if let cropped = cg.cropping(to:padded) { input = UIImage(cgImage:cropped) }
+        }
+        let format = UIGraphicsImageRendererFormat();format.scale = 1;format.opaque = false
+        return UIGraphicsImageRenderer(size:CGSize(width:512,height:512),format:format).image { _ in
+            let extent = 512*min(0.96,max(0.35,fill))
+            let s = extent/max(1,max(input.size.width,input.size.height))
+            let w=input.size.width*s,h=input.size.height*s
+            input.draw(in:CGRect(x:(512-w)/2,y:(512-h)/2,width:w,height:h))
+        }
+    }
+    static func messagesPNG(_ source: UIImage) -> Data? {
+        for dimension in [512,400,320,240] {
+            let format = UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+            let side = CGFloat(dimension)
+            let ui = UIGraphicsImageRenderer(size:CGSize(width:side,height:side),format:format).image { _ in
+                source.draw(in:CGRect(x:0,y:0,width:side,height:side))
+            }
+            if let png = ui.pngData(),png.count <= 500_000 {return png}
+        }
+        return nil
     }
     enum ExportType: String, CaseIterable, Identifiable { case png = "PNG", jpeg = "JPEG", pdf = "PDF"; var id: String { rawValue } }
     static func export(_ type: ExportType, design: Design, store: StudioStore, scale: CGFloat, transparent: Bool) throws -> URL {
@@ -189,7 +257,13 @@ struct ArtworkView: UIViewRepresentable {
         for i in stride(from:0,to:bytes.count,by:4) {
             let a = Int(bytes[i+3]); if a > 0 && a < 255 { for c in 0..<3 { bytes[i+c] = UInt8(min(255,Int(bytes[i+c])*255/a)) } }
         }
-        for q: Float in [90,75,60,45,30,15] {
+        var lossless: UnsafeMutablePointer<UInt8>?
+        let losslessCount = bytes.withUnsafeBufferPointer { buffer in WebPEncodeLosslessRGBA(buffer.baseAddress,Int32(w),Int32(h),Int32(w*4),&lossless) }
+        if let lossless {
+            defer { WebPFree(lossless) }
+            if losslessCount > 0 && losslessCount <= 100_000 { return Data(bytes:lossless,count:losslessCount) }
+        }
+        for q: Float in [95,85,75,60,45,30,15] {
             var pointer: UnsafeMutablePointer<UInt8>?
             let count = bytes.withUnsafeBufferPointer { buffer in WebPEncodeRGBA(buffer.baseAddress,Int32(w),Int32(h),Int32(w*4),q,&pointer) }
             if let pointer {
@@ -199,21 +273,29 @@ struct ArtworkView: UIViewRepresentable {
         }
         throw StudioError.stickerSize
     }
-    static func send(_ items: [StickerRecord], title: String, store: StudioStore) async throws {
+    static func payload(_ items: [StickerRecord], title: String, store: StudioStore) throws -> Data {
         guard (3...30).contains(items.count) else { throw StudioError.stickerCount }
-        guard let link = URL(string:"whatsapp://stickerPack"), UIApplication.shared.canOpenURL(link) else { throw StudioError.noWhatsApp }
         var images: [[String:Any]] = []
+        let cleaned = title.trimmingCharacters(in:.whitespacesAndNewlines)
         for item in items {
             guard let ui = store.stickerImage(item) else { throw StudioError.invalidImage }
-            images.append(["image_data":try webp(ui).base64EncodedString(),"emojis":["✨"],"accessibility_text":String(item.title.prefix(125))])
+            let normalized = item.designID != nil && ui.cgImage?.width == 512 && ui.cgImage?.height == 512 ? ui : ArtworkRenderer.normalizedSticker(ui,fill:0.94)
+            images.append(["image_data":try webp(normalized).base64EncodedString(),"emojis":["✨"],"accessibility_text":String(item.title.prefix(100))])
         }
         guard let first = items.first,let icon = store.stickerImage(first) else { throw StudioError.invalidImage }
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1
-        let tray = UIGraphicsImageRenderer(size:CGSize(width:96,height:96),format:format).image { _ in icon.draw(in:CGRect(x:0,y:0,width:96,height:96)) }
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1;format.opaque = false
+        let tray = UIGraphicsImageRenderer(size:CGSize(width:96,height:96),format:format).image { _ in
+            ArtworkRenderer.normalizedSticker(icon,fill:0.92).draw(in:CGRect(x:0,y:0,width:96,height:96))
+        }
         guard let png = tray.pngData(), png.count <= 50_000 else { throw StudioError.stickerSize }
-        let json: [String:Any] = ["identifier":UUID().uuidString,"name":String(title.prefix(100)),"publisher":"iRaMzi","tray_image":png.base64EncodedString(),"animated_sticker_pack":false,"stickers":images]
-        let data = try JSONSerialization.data(withJSONObject:json)
-        UIPasteboard.general.setItems([["net.whatsapp.third-party.sticker-pack":data]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(60)])
+        let json: [String:Any] = ["identifier":UUID().uuidString,"name":String((cleaned.isEmpty ? "iRaMzi Stickers" : cleaned).prefix(100)),"publisher":"iRaMzi","tray_image":png.base64EncodedString(),"animated_sticker_pack":false,"stickers":images]
+        return try JSONSerialization.data(withJSONObject:json)
+    }
+    static func send(_ items: [StickerRecord], title: String, store: StudioStore) async throws {
+        let data = try payload(items,title:title,store:store)
+        guard let link = URL(string:"whatsapp://stickerPack") else { throw StudioError.noWhatsApp }
+        // Apple's open API provides the actual result; don't rely on canOpenURL after sideloading.
+        UIPasteboard.general.setItems([["net.whatsapp.third-party.sticker-pack":data]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(180)])
         guard await UIApplication.shared.open(link) else { throw StudioError.noWhatsApp }
     }
 }

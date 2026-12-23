@@ -34,6 +34,21 @@ enum TextAlign: String, CaseIterable, Codable { case leading, center, trailing
 enum ShapeKind: String, CaseIterable, Codable { case rounded, circle, rectangle
     var label: String { switch self { case .rounded: return tr("مستدير","Rounded"); case .circle: return tr("دائرة","Ellipse"); case .rectangle: return tr("مربع","Rectangle") } }
 }
+enum BadgeShape: String, Codable, CaseIterable {
+    case capsule, rounded, rectangle
+    var label: String { switch self { case .capsule: return tr("كبسولة","Capsule"); case .rounded: return tr("مستدير","Rounded"); case .rectangle: return tr("مستطيل","Rectangle") } }
+}
+struct TextBadge: Codable, Equatable {
+    var color = Ink(0x1656B7)
+    var secondary = Ink(0x2879EA)
+    var gradient = false
+    var shape = BadgeShape.capsule
+    var horizontal: Double = 0.42
+    var vertical: Double = 0.17
+    var border = Ink.white
+    var borderWidth: Double = 0
+    var roundness: Double = 0.30
+}
 struct DesignLayer: Identifiable, Codable, Equatable {
     var id = UUID()
     var kind: LayerKind = .text
@@ -63,6 +78,7 @@ struct DesignLayer: Identifiable, Codable, Equatable {
     var locked = false
     var image: String? = nil
     var shape = ShapeKind.rounded
+    var badge: TextBadge? = nil
     var name: String {
         switch kind {
         case .text: return text.isEmpty ? tr("نص","Text") : String(text.prefix(42))
@@ -89,8 +105,37 @@ struct Design: Identifiable, Codable, Equatable {
     var size: CGSize { CGSize(width: width, height: height) }
     static func blank(width: Int = 1080, height: Int = 1080, sticker: Bool = false) -> Design {
         var d = Design(); d.width = width; d.height = height; d.transparent = sticker
-        if sticker { d.title = tr("ملصق جديد","New sticker"); d.layers[0].size = 66; d.layers[0].color = .dark; d.layers[0].outlineWidth = 12 }
+        if sticker {
+            d.title = tr("ملصق جديد","New sticker")
+            d.layers = [Self.stickerText(tr("صباح الخير","Good morning"),color:Ink(0x1656B7))]
+        }
         return d
+    }
+    static func stickerText(_ text: String,color: Ink, y: Double = 0.5, size: Double = 66) -> DesignLayer {
+        var l = DesignLayer()
+        l.text = text; l.font = StudioFont.bold; l.size = size; l.color = .white
+        l.width = 0.92; l.y = y; l.lineSpacing = 2
+        l.shadow = Ink(0x000000,alpha:0.3); l.shadowRadius = 8; l.shadowX = 0; l.shadowY = 6
+        var b = TextBadge(); b.color = color; b.secondary = color; l.badge = b
+        return l
+    }
+    static var dhikrPhrases: [(String, Ink)] {
+        [("سبحان الله",Ink(0x1352BA)),("الحمد لله",Ink(0xF47B11)),("لا إله إلا الله",Ink(0x8E36B1)),("الله أكبر",Ink(0x58962E))]
+    }
+    static func dhikrStack() -> Design {
+        var d = blank(width:512,height:512,sticker:true)
+        d.title = tr("أذكار ملونة","Colorful remembrance")
+        d.layers = dhikrPhrases.enumerated().map { i, phrase in
+            stickerText(phrase.0,color:phrase.1,y:0.17+Double(i)*0.22,size:55)
+        }
+        return d
+    }
+    static func dhikrSingles() -> [Design] {
+        dhikrPhrases.map { phrase in
+            var d = blank(width:512,height:512,sticker:true); d.title = phrase.0
+            d.layers = [stickerText(phrase.0,color:phrase.1,size:72)]
+            return d
+        }
     }
 }
 struct DesignTemplate: Identifiable {
@@ -123,7 +168,9 @@ struct DesignTemplate: Identifiable {
             make("thanks","شكراً","Thank you","greetings","شكراً من القلب","لكل من يصنع الجمال",Ink(0xFEF4E6),Ink(0x9B4D39),Ink(0xA0793F),"NotoSansArabic-Bold"),
             make("salam","سلام","Salam","stickers","السلام عليكم","",.paper,Ink(0x19584E),.gold,"NotoKufiArabic-Bold",512,512,true),
             make("joy","مبروك","Congratulations","stickers","مبروك!","",.paper,Ink(0xBD4E6E),.gold,"NotoSansArabic-Bold",512,512,true),
-            make("blessing","الحمد لله","Alhamdulillah","stickers","الحمد لله","",.paper,Ink(0x3165AF),.gold,"NotoNaskhArabic-Bold",512,512,true)
+            make("blessing","الحمد لله","Alhamdulillah","stickers","الحمد لله","",.paper,Ink(0x3165AF),.gold,"NotoNaskhArabic-Bold",512,512,true),
+            Self(id:"dhikrStack",ar:"أذكار ملونة",en:"Colorful remembrance",category:"stickers",design:.dhikrStack()),
+            Self(id:"badgeMorning",ar:"صباح الخير",en:"Good morning",category:"stickers",design:.blank(width:512,height:512,sticker:true))
         ]
     }
 }
