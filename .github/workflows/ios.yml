@@ -1,0 +1,50 @@
+name: iOS test and unsigned IPA
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["README.md", "LICENSE"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: arabicfont-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Prepare Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          xcodebuild -resolvePackageDependencies -project ArabicFont.xcodeproj -scheme ArabicFont
+      - name: Run simulator tests
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone") and x.get("isAvailable")))')
+          xcodebuild test -project ArabicFont.xcodeproj -scheme ArabicFont -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build-simulator CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -resultBundlePath test-results.xcresult
+      - name: Build unsigned IPA
+        run: bash scripts/build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArabicFontPro-unsigned
+          path: dist/
+      - name: Publish tested pre-release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-${GITHUB_SHA:0:12}"
+          gh release create "$TAG" dist/*.ipa dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Arabic Font Pro 1.0.0 (unsigned)" --notes "Unsigned device build; requires signing. App Group capability needed to share custom stickers with the Messages extension. Simulator unit tests passed; physical-device and WhatsApp testing still required." --prerelease
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-test-results
+          path: test-results.xcresult
+          if-no-files-found: ignore

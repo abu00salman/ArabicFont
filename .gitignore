@@ -1,0 +1,9 @@
+.DS_Store
+*.xcuserstate
+xcuserdata/
+ArabicFont.xcodeproj/
+build-device/
+build-simulator/
+dist/
+test-results.xcresult/
+.build/
