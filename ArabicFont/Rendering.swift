@@ -189,7 +189,7 @@ import libwebp
             ctx.cgContext.scaleBy(x:scale,y:scale); draw(d,in:ctx.cgContext,store:store,transparent:transparent)
         }
     }
-    static func sticker(_ d: Design, store: StudioStore, fill: CGFloat = 0.92, trim: Bool = true) -> UIImage {
+    static func sticker(_ d: Design, store: StudioStore, fill: CGFloat = 0.96, trim: Bool = true) -> UIImage {
         // Render at a higher resolution, then trim only transparent pixels. A deliberately
         // colored canvas remains intact, while a small phrase can use nearly all 512px.
         let scale = 1024/max(d.size.width,d.size.height)
@@ -212,7 +212,7 @@ import libwebp
         guard maxX >= minX && maxY >= minY else { return nil }
         return CGRect(x:minX,y:minY,width:maxX-minX+1,height:maxY-minY+1)
     }
-    static func normalizedSticker(_ source: UIImage, fill: CGFloat = 0.92, trim: Bool = true) -> UIImage {
+    static func normalizedSticker(_ source: UIImage, fill: CGFloat = 0.96, trim: Bool = true) -> UIImage {
         var input = source
         if trim, let cg = source.cgImage, let alpha = alphaBounds(cg) {
             let padded = alpha.insetBy(dx:-2,dy:-2).intersection(CGRect(x:0,y:0,width:cg.width,height:cg.height))
@@ -281,57 +281,136 @@ struct ArtworkView: UIViewRepresentable {
 }
 
 @MainActor enum StickerTransfer {
+    // WhatsApp static stickers are always 512x512 and <=100 KB. Compress
+    // the alpha plane as well as the RGB plane: complex calligraphy can have
+    // an expensive alpha channel even when the RGB quality is very low.
+    static let byteLimit = 99_500
     static func webp(_ image: UIImage) throws -> Data {
-        guard let cg = image.cgImage else { throw StudioError.invalidImage }
+        guard let cg = image.cgImage, cg.width == 512, cg.height == 512 else {throw StudioError.invalidImage}
+        return try encodeSticker(cg)
+    }
+    nonisolated static func encodeSticker(_ cg: CGImage) throws -> Data {
         let w = cg.width, h = cg.height
-        var bytes = [UInt8](repeating:0,count:w*h*4)
-        let rendered = bytes.withUnsafeMutableBytes { buffer -> Bool in
-            guard let ctx = CGContext(data:buffer.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
-            ctx.draw(cg,in:CGRect(x:0,y:0,width:w,height:h)); return true
+        guard w == 512 && h == 512 else {throw StudioError.invalidImage}
+        var original = [UInt8](repeating:0,count:w*h*4)
+        let rendered = original.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(data:buffer.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {return false}
+            ctx.draw(cg,in:CGRect(x:0,y:0,width:w,height:h));return true
         }
-        guard rendered else { throw StudioError.invalidImage }
-        for i in stride(from:0,to:bytes.count,by:4) {
-            let a = Int(bytes[i+3]); if a > 0 && a < 255 { for c in 0..<3 { bytes[i+c] = UInt8(min(255,Int(bytes[i+c])*255/a)) } }
+        guard rendered else {throw StudioError.invalidImage}
+        // Convert the premultiplied CoreGraphics buffer to straight RGBA.
+        for i in stride(from:0,to:original.count,by:4) {
+            let a=Int(original[i+3])
+            if a == 0 { original[i]=0;original[i+1]=0;original[i+2]=0 }
+            else if a < 255 {for c in 0..<3 {original[i+c]=UInt8(min(255,(Int(original[i+c])*255+a/2)/a))}}
         }
-        var lossless: UnsafeMutablePointer<UInt8>?
-        let losslessCount = bytes.withUnsafeBufferPointer { buffer in WebPEncodeLosslessRGBA(buffer.baseAddress,Int32(w),Int32(h),Int32(w*4),&lossless) }
-        if let lossless {
-            defer { WebPFree(lossless) }
-            if losslessCount > 0 && losslessCount <= 100_000 { return Data(bytes:lossless,count:losslessCount) }
-        }
-        for q: Float in [95,85,75,60,45,30,15] {
-            var pointer: UnsafeMutablePointer<UInt8>?
-            let count = bytes.withUnsafeBufferPointer { buffer in WebPEncodeRGBA(buffer.baseAddress,Int32(w),Int32(h),Int32(w*4),q,&pointer) }
-            if let pointer {
-                defer { WebPFree(pointer) }
-                if count > 0 && count <= 100_000 { return Data(bytes:pointer,count:count) }
+        func encode(_ pixels:[UInt8],quality:Float?)->Data? {
+            var ptr:UnsafeMutablePointer<UInt8>?
+            let n=pixels.withUnsafeBufferPointer { buffer in
+                if let quality {return WebPEncodeRGBA(buffer.baseAddress,Int32(w),Int32(h),Int32(w*4),quality,&ptr)}
+                return WebPEncodeLosslessRGBA(buffer.baseAddress,Int32(w),Int32(h),Int32(w*4),&ptr)
             }
+            guard let ptr else{return nil}
+            defer{WebPFree(ptr)}
+            guard n > 0 && n <= 99_500 else{return nil}
+            return Data(bytes:ptr,count:n)
+        }
+        if let data=encode(original,quality:nil){return data}
+        for q:Float in [97,90,82,72,60,48] {if let data=encode(original,quality:q){return data}}
+        // Keep the same pixel dimensions and artwork position. Gradually reduce
+        // alpha precision before considering any spatial simplification.
+        for levels in [64,32,16,8,4,2] {
+            var pixels=original
+            let steps=levels-1
+            for i in stride(from:0,to:pixels.count,by:4) {
+                let a=Int(pixels[i+3])
+                let quantized=((a*steps+127)/255*255+steps/2)/steps
+                pixels[i+3]=UInt8(quantized)
+                if quantized == 0 {pixels[i]=0;pixels[i+1]=0;pixels[i+2]=0}
+            }
+            if let data=encode(pixels,quality:nil){return data}
+            for q:Float in [95,82,65,45,25,10,1] {if let data=encode(pixels,quality:q){return data}}
+        }
+        // Rare worst-case fallback for photographic/noisy assets. Average
+        // neighboring pixels while retaining a full 512x512 canvas and alpha.
+        for block in [2,3,4,6,8,16] {
+            var pixels=original
+            for y in stride(from:0,to:h,by:block) {
+                for x in stride(from:0,to:w,by:block) {
+                    var sumA=0,sr=0,sg=0,sb=0,n=0
+                    for yy in y..<min(h,y+block) {for xx in x..<min(w,x+block) {
+                        let i=(yy*w+xx)*4,a=Int(original[i+3])
+                        sumA += a;sr += Int(original[i])*a;sg += Int(original[i+1])*a;sb += Int(original[i+2])*a;n += 1
+                    }}
+                    let a=UInt8(sumA/max(1,n)),r=UInt8(sr/max(1,sumA)),g=UInt8(sg/max(1,sumA)),b=UInt8(sb/max(1,sumA))
+                    for yy in y..<min(h,y+block) {for xx in x..<min(w,x+block) {
+                        let i=(yy*w+xx)*4;pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=a
+                    }}
+                }
+            }
+            if let data=encode(pixels,quality:nil){return data}
+            for q:Float in [95,75,50,25,5] {if let data=encode(pixels,quality:q){return data}}
         }
         throw StudioError.stickerSize
     }
-    static func payload(_ items: [StickerRecord], title: String, store: StudioStore) throws -> Data {
-        guard (3...30).contains(items.count) else { throw StudioError.stickerCount }
-        var images: [[String:Any]] = []
-        let cleaned = title.trimmingCharacters(in:.whitespacesAndNewlines)
-        for item in items {
-            guard let ui = store.stickerImage(item) else { throw StudioError.invalidImage }
-            let normalized = item.designID != nil && ui.cgImage?.width == 512 && ui.cgImage?.height == 512 ? ui : ArtworkRenderer.normalizedSticker(ui,fill:0.94)
-            images.append(["image_data":try webp(normalized).base64EncodedString(),"emojis":["✨"],"accessibility_text":String(item.title.prefix(100))])
+    static func preparedImage(_ source:UIImage, maximize:Bool = true, whiteOutline:Bool = false)->UIImage {
+        let image:UIImage
+        if maximize {image=ArtworkRenderer.normalizedSticker(source,fill:whiteOutline ? 0.94 : 0.96,trim:true)}
+        else if source.cgImage?.width == 512 && source.cgImage?.height == 512 {image=source}
+        else {image=ArtworkRenderer.normalizedSticker(source,fill:0.94,trim:false)}
+        guard whiteOutline else{return image}
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        return UIGraphicsImageRenderer(size:CGSize(width:512,height:512),format:format).image{_ in
+            let edge=image.withTintColor(.white,renderingMode:.alwaysOriginal)
+            for index in 0..<16 {
+                let angle=Double(index)*Double.pi/8
+                edge.draw(in:CGRect(x:cos(angle)*2.5,y:sin(angle)*2.5,width:512,height:512))
+            }
+            image.draw(in:CGRect(x:0,y:0,width:512,height:512))
         }
-        guard let first = items.first,let icon = store.stickerImage(first) else { throw StudioError.invalidImage }
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1;format.opaque = false
-        let tray = UIGraphicsImageRenderer(size:CGSize(width:96,height:96),format:format).image { _ in
-            ArtworkRenderer.normalizedSticker(icon,fill:0.92).draw(in:CGRect(x:0,y:0,width:96,height:96))
+    }
+    static func stickerEntry(_ item:StickerRecord, data:Data)->[String:Any] {
+        ["image_data":data.base64EncodedString(),"emojis":["✨"],"accessibility_text":String(item.title.prefix(100))]
+    }
+    static func packJSON(_ images:[[String:Any]],title:String,icon:UIImage)throws->Data {
+        let cleaned=title.trimmingCharacters(in:.whitespacesAndNewlines)
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let tray=UIGraphicsImageRenderer(size:CGSize(width:96,height:96),format:format).image{_ in
+            icon.draw(in:CGRect(x:0,y:0,width:96,height:96))
         }
-        guard let png = tray.pngData(), png.count <= 50_000 else { throw StudioError.stickerSize }
-        let json: [String:Any] = ["identifier":UUID().uuidString,"name":String((cleaned.isEmpty ? "iRaMzi Stickers" : cleaned).prefix(100)),"publisher":"iRaMzi","tray_image":png.base64EncodedString(),"animated_sticker_pack":false,"stickers":images]
+        guard let png=tray.pngData(),png.count <= 50_000 else{throw StudioError.invalidExport}
+        let json:[String:Any]=["identifier":UUID().uuidString,"name":String((cleaned.isEmpty ? "iRaMzi Stickers" : cleaned).prefix(100)),"publisher":"iRaMzi","tray_image":png.base64EncodedString(),"animated_sticker_pack":false,"stickers":images]
         return try JSONSerialization.data(withJSONObject:json)
     }
-    static func send(_ items: [StickerRecord], title: String, store: StudioStore) async throws {
-        let data = try payload(items,title:title,store:store)
-        guard let link = URL(string:"whatsapp://stickerPack") else { throw StudioError.noWhatsApp }
-        // Apple's open API provides the actual result; don't rely on canOpenURL after sideloading.
+    static func payload(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false)throws->Data {
+        guard (3...30).contains(items.count) else{throw StudioError.stickerCount}
+        var images:[[String:Any]]=[];var icon:UIImage?
+        for item in items {
+            guard let source=store.stickerImage(item)else{throw StudioError.invalidImage}
+            let normalized=preparedImage(source,maximize:maximize,whiteOutline:whiteOutline)
+            if icon == nil {icon=normalized}
+            images.append(stickerEntry(item,data:try webp(normalized)))
+        }
+        guard let icon else{throw StudioError.invalidImage}
+        return try packJSON(images,title:title,icon:icon)
+    }
+    static func send(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false,progress:((Int,Int)->Void)? = nil) async throws {
+        guard (3...30).contains(items.count)else{throw StudioError.stickerCount}
+        var images:[[String:Any]]=[];var icon:UIImage?
+        for (index,item) in items.enumerated() {
+            progress?(index,items.count)
+            guard let source=store.stickerImage(item)else{throw StudioError.invalidImage}
+            let normalized=preparedImage(source,maximize:maximize,whiteOutline:whiteOutline)
+            if icon == nil{icon=normalized}
+            guard let cg=normalized.cgImage else{throw StudioError.invalidImage}
+            let data=try await Task.detached(priority:.userInitiated){try encodeSticker(cg)}.value
+            images.append(stickerEntry(item,data:data))
+            progress?(index+1,items.count)
+        }
+        guard let icon else{throw StudioError.invalidImage}
+        let data=try packJSON(images,title:title,icon:icon)
+        guard let link=URL(string:"whatsapp://stickerPack")else{throw StudioError.noWhatsApp}
         UIPasteboard.general.setItems([["net.whatsapp.third-party.sticker-pack":data]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(180)])
-        guard await UIApplication.shared.open(link) else { throw StudioError.noWhatsApp }
+        guard await UIApplication.shared.open(link)else{throw StudioError.noWhatsApp}
     }
 }

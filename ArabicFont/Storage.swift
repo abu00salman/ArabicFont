@@ -15,7 +15,7 @@ enum StudioError: LocalizedError {
         case .invalidImage: return tr("تعذّر قراءة الصورة.","Could not read the image.")
         case .invalidExport: return tr("تعذّر إنشاء الملف.","Could not create the file.")
         case .stickerCount: return tr("تحتاج الحزمة إلى ٣–٣٠ ملصقاً.","A pack needs 3–30 stickers.")
-        case .stickerSize: return tr("الملصق أكبر من الحد المسموح. بسّط التصميم.","Sticker exceeds the size limit. Simplify the design.")
+        case .stickerSize: return tr("تعذّر ضغط الملصق إلى حد واتساب. جرّب مشاركة PNG أو تعديل الصورة.","Could not compress this sticker to the WhatsApp limit. Share PNG or adjust the artwork.")
         case .noWhatsApp: return tr("لم يُفتح واتساب. تأكد من تثبيته.","WhatsApp could not be opened. Check that it is installed.")
         case .noGroup: return tr("مشاركة ملصقات iMessage تتطلب توقيعاً يدعم App Groups. يمكنك مشاركة PNG.","iMessage sticker sharing requires signing with App Groups. You can share PNG instead.")
         }

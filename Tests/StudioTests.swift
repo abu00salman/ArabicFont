@@ -166,4 +166,43 @@ final class StudioTests:XCTestCase {
         XCTAssertEqual(result.cgImage?.width,512)
         XCTAssertNotNil(ArtworkRenderer.alphaBounds(try XCTUnwrap(result.cgImage)))
     }
+
+    @MainActor func testDenseAlphaStickerFitsWhatsApp() throws {
+        // Dense, antialiased monochrome artwork: the old RGB-only quality
+        // ladder cannot reliably reduce the independent alpha channel.
+        let side=512
+        var pixels=[UInt8](repeating:0,count:side*side*4)
+        var seed:UInt32=0x12345678
+        for y in 16..<496 { for x in 16..<496 {
+            seed = 1664525 &* seed &+ 1013904223
+            let i=(y*side+x)*4
+            pixels[i+3]=UInt8(truncatingIfNeeded:seed >> 24)
+        }}
+        let image:CGImage?=pixels.withUnsafeMutableBytes{ptr in
+            let context=CGContext(data:ptr.baseAddress,width:side,height:side,bitsPerComponent:8,bytesPerRow:side*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            return context?.makeImage()
+        }
+        let original=try XCTUnwrap(image)
+        let data=try StickerTransfer.encodeSticker(original)
+        XCTAssertLessThanOrEqual(data.count,99_500)
+        XCTAssertTrue(data.starts(with:Array("RIFF".utf8)))
+        let decoded=try XCTUnwrap(UIImage(data:data)?.cgImage)
+        XCTAssertEqual(decoded.width,512);XCTAssertEqual(decoded.height,512)
+        let bounds=try XCTUnwrap(ArtworkRenderer.alphaBounds(decoded))
+        XCTAssertGreaterThan(bounds.width,460);XCTAssertGreaterThan(bounds.height,460)
+        XCTAssertGreaterThan(bounds.minX,0);XCTAssertGreaterThan(bounds.minY,0)
+    }
+    @MainActor func testMaximizeSavedArtworkWithOutline() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let source=UIGraphicsImageRenderer(size:CGSize(width:512,height:512),format:format).image{ctx in
+            UIColor.black.setFill();ctx.fill(CGRect(x:165,y:165,width:182,height:182))
+        }
+        let result=StickerTransfer.preparedImage(source,maximize:true,whiteOutline:true)
+        let bounds=try XCTUnwrap(ArtworkRenderer.alphaBounds(try XCTUnwrap(result.cgImage)))
+        XCTAssertGreaterThan(bounds.width,460);XCTAssertLessThan(bounds.width,512)
+        XCTAssertEqual(result.cgImage?.width,512)
+        XCTAssertLessThanOrEqual(try StickerTransfer.webp(result).count,99_500)
+        let unchanged=StickerTransfer.preparedImage(source,maximize:false)
+        XCTAssertEqual(ArtworkRenderer.alphaBounds(try XCTUnwrap(unchanged.cgImage))?.width,182)
+    }
 }

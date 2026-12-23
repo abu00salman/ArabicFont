@@ -9,6 +9,10 @@ struct StickerLibrary: View {
     @State private var title = "iRaMzi Stickers"
     @State private var message: String?
     @State private var busy = false
+    @State private var maximize = true
+    @State private var whiteOutline = false
+    @State private var preparedCount = 0
+    @State private var totalCount = 0
     @State private var selecting = false
     @State private var detail: StickerRecord?
     @State private var pendingEdit: Design?
@@ -60,6 +64,13 @@ struct StickerLibrary: View {
                 VStack(alignment:.leading,spacing:12) {
                     SectionTitle(title:tr("حزمة واتساب","WhatsApp pack"),detail:tr("واتساب يطلب 3–30 ملصقاً في الحزمة. يمكن مشاركة ملصق واحد كصورة PNG من معاينته.","WhatsApp requires 3–30 stickers in a pack. Share a single sticker as PNG from its preview."))
                     TextField(tr("اسم الحزمة","Pack name"),text:$title).textFieldStyle(.roundedBorder)
+                    Toggle(tr("تكبير تلقائي لأقصى مساحة","Maximize sticker automatically"),isOn:$maximize).disabled(busy)
+                    Toggle(tr("حد أبيض لتحسين الوضوح","White contrast outline"),isOn:$whiteOutline).disabled(busy)
+                    Text(tr("ضغط ذكي تلقائي • 512 × 512 • شفافية محفوظة","Smart compression • 512 × 512 • transparent edges")).font(.caption).foregroundStyle(.secondary)
+                    if busy {
+                        ProgressView(value:Double(preparedCount),total:Double(max(1,totalCount)))
+                        Text(tr("تجهيز \(preparedCount) من \(totalCount)","Preparing \(preparedCount) of \(totalCount)")).font(.caption).foregroundStyle(.secondary)
+                    }
                     Button {
                         if selected.count < 3 { confirmFill = true }
                         else { send() }
@@ -139,11 +150,13 @@ struct StickerLibrary: View {
         } catch {message = error.localizedDescription}
     }
     private func send() {
-        busy = true
+        let items=store.stickers.filter{selected.contains($0.id)}
+        let packTitle=title,large=maximize,outline=whiteOutline
+        busy = true;preparedCount=0;totalCount=items.count
         Task { @MainActor in
             defer {busy = false}
             do {
-                try await StickerTransfer.send(store.stickers.filter{selected.contains($0.id)},title:title,store:store)
+                try await StickerTransfer.send(items,title:packTitle,store:store,maximize:large,whiteOutline:outline,progress:{done,total in preparedCount=done;totalCount=total})
             } catch {message = error.localizedDescription}
         }
     }
@@ -183,7 +196,7 @@ struct StickerExportView: View {
     let design: Design
     let store: StudioStore
     @Environment(\.dismiss) private var dismiss
-    @State private var fill = 0.92
+    @State private var fill = 0.96
     @State private var trim = true
     @State private var preview: UIImage?
     @State private var shareURL: URL?
