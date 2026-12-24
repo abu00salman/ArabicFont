@@ -60,6 +60,7 @@ struct EditorView: View {
                             Spacer(minLength:2)
                             Menu {
                                 Button{var l=DesignLayer(kind:.shape);l.color=Ink(0xF2A328);session.add(l);tool = .paint}label:{Label(tr("شكل","Shape"),systemImage:"square.on.circle")}
+                                Button { if let l=session.selected {session.addParts(PopStickerStyle.surround(l,design:session.design));tool = .paint} } label:{Label(tr("زخارف حول العنصر","Decorate around element"),systemImage:"sparkles")}.disabled(session.selected == nil)
                                 Button{session.selection=nil;tool = .background}label:{Label(tr("خلفية اللوحة","Canvas background"),systemImage:"rectangle.inset.filled")}
                                 Button{if let l=session.selected,l.kind == .text{phraseInput=l.text;partsMode = .words;replacingParts=true;addingParts=true}}label:{Label(tr("قسّم النص المحدد","Split selected text"),systemImage:"text.justify")}
                             }label:{Image(systemName:"ellipsis.circle")}
@@ -91,7 +92,7 @@ struct EditorView: View {
         }
         .sheet(isPresented:$chooseFont){ NavigationStack {FontBrowser(library:fonts,choose:{face in session.layer{$0.font = face.postScript}})} }
         .sheet(isPresented:$editingText){ textSheet }
-        .sheet(isPresented:$choosingEmoji){EmojiChooser{emoji in session.add(StickerParts.emoji(emoji));tool = .text}}
+        .sheet(isPresented:$choosingEmoji){EmojiChooser(choose:{layer in session.add(layer);tool = layer.kind == .shape ? .paint : .effects},canvasWidth:Double(session.design.width))}
         .sheet(isPresented:$choosingArtwork){
             NavigationStack {
                 StickerCatalogView(store:store,open:{d in
@@ -141,7 +142,7 @@ struct EditorView: View {
                     slider(tr("الحجم","Size"),session.binding(\.size,fallback:105),range:12...Double(session.design.width)*0.5,step:1)
                     Picker(tr("المحاذاة","Alignment"),selection:session.binding(\.alignment,fallback:.center)){ForEach(TextAlign.allCases,id:\.self){Text($0.label).tag($0)}}.pickerStyle(.segmented)
                 } else if l.kind == .shape {
-                    Picker(tr("الشكل","Shape"),selection:session.binding(\.shape,fallback:.rounded)){ForEach(ShapeKind.allCases,id:\.self){Text($0.label).tag($0)}}.pickerStyle(.segmented)
+                    Picker(tr("الشكل","Shape"),selection:session.binding(\.shape,fallback:.rounded)){ForEach(ShapeKind.allCases,id:\.self){Label($0.label,systemImage:$0.symbol).tag($0)}}.pickerStyle(.menu)
                 } else {
                     Text(l.name).font(.headline)
                     Button{removeLightBackground()}label:{Label(tr("إزالة الخلفية الفاتحة","Remove light background"),systemImage:"wand.and.stars")}.buttonStyle(.bordered)
@@ -172,9 +173,16 @@ struct EditorView: View {
                 if l.kind != .shape { badgePanel(l) }
                 else { Text(tr("اختر نصاً أو مخطوطة لإضافة الخلفية.","Select text or artwork for a background.")).foregroundStyle(.secondary) }
             case .effects:
-                if l.kind != .shape {
-                    colorPicker(tr("لون الحدود","Outline color"),session.binding(\.outline,fallback:.white))
-                    slider(tr("سماكة الحدود","Outline"),session.binding(\.outlineWidth,fallback:0),range:0...40,step:1)
+                colorPicker(tr("لون الحدود","Outline color"),session.binding(\.outline,fallback:.white))
+                slider(tr("سماكة الحدود","Outline"),session.binding(\.outlineWidth,fallback:0),range:0...40,step:1)
+                if l.kind != .photo {
+                    colorPicker(tr("الحد الخارجي","Outer outline"),Binding(get:{session.selected?.outerOutline ?? .black},set:{v in session.layer{$0.outerOutline=v}}))
+                    slider(tr("سماكة الحد الخارجي","Outer outline width"),Binding(get:{session.selected?.outerOutlineWidth ?? 0},set:{v in session.layer{$0.outerOutlineWidth=v}}),range:0...20,step:0.5)
+                    Toggle(tr("لمعة مرحة","Glossy finish"),isOn:Binding(get:{session.selected?.gloss ?? false},set:{v in session.layer{$0.gloss=v}}))
+                    if l.kind == .text {
+                        Toggle(tr("حدود الإيموجي","Emoji cutout outline"),isOn:Binding(get:{session.selected?.emojiSticker ?? false},set:{v in session.layer{$0.emojiSticker=v;if v && $0.outlineWidth == 0 {$0.outlineWidth=5;$0.outline = .white}}}))
+                    }
+                    Button {session.addParts(PopStickerStyle.surround(l,design:session.design));tool = .paint} label:{Label(tr("زخارف حول العنصر","Decorate around element"),systemImage:"sparkles")}.buttonStyle(.borderedProminent)
                 }
                 colorPicker(tr("لون الظل","Shadow color"),session.binding(\.shadow,fallback:.black))
                 slider(tr("الظل","Shadow blur"),session.binding(\.shadowRadius,fallback:0),range:0...60,step:1)
@@ -267,11 +275,28 @@ struct EditorView: View {
             if l.kind == .text {
                 Text(tr("أنماط سريعة","Quick styles")).font(.headline)
                 ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:9) {
+                        ForEach(0..<5,id:\.self){index in
+                            Button {
+                                let width=Double(session.design.width)
+                                session.layer{layer in PopStickerStyle.style(&layer,index:index,canvasWidth:width)}
+                            } label:{
+                                Text(tr("مرح","Pop")).font(.system(size:18,weight:.heavy))
+                                    .foregroundStyle(.white).padding(.horizontal,17).padding(.vertical,10)
+                                    .background(LinearGradient(colors:[PopStickerStyle.lights[index].color,PopStickerStyle.colors[index].color],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:17))
+                                    .overlay{RoundedRectangle(cornerRadius:17).strokeBorder(.white,style:StrokeStyle(lineWidth:2,dash:[4,3]))}
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                Button {session.addParts(PopStickerStyle.surround(l,design:session.design));tool = .paint} label:{Label(tr("زخارف حول الكلمة","Decorate around word"),systemImage:"sparkles")}.buttonStyle(.bordered)
+
+                ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:8) {
                         ForEach(Array(StickerParts.colors.enumerated()),id:\.offset){_,ink in
-                            Button{session.layer{layer in var b=TextBadge();b.color=ink;b.secondary=ink;layer.badge=b;layer.color = .white;layer.gradient=false;layer.outlineWidth=0;layer.shadowRadius=6}}label:{Text(tr("نص","Aa")).font(.headline).foregroundStyle(.white).padding(.horizontal,15).padding(.vertical,9).background(ink.color,in:Capsule())}.buttonStyle(.plain)
+                            Button{session.layer{layer in var b=TextBadge();b.color=ink;b.secondary=ink;layer.badge=b;layer.color = .white;layer.gradient=false;layer.outlineWidth=0;layer.outerOutlineWidth=0;layer.gloss=false;layer.shadowRadius=6}}label:{Text(tr("نص","Aa")).font(.headline).foregroundStyle(.white).padding(.horizontal,15).padding(.vertical,9).background(ink.color,in:Capsule())}.buttonStyle(.plain)
                         }
-                        Button{session.layer{layer in layer.badge=nil;layer.color = .black;layer.gradient=false;layer.outline = .white;layer.outlineWidth=5}}label:{Text(tr("بدون خلفية","No fill")).font(.caption.weight(.bold)).padding(9).background(.secondary.opacity(0.1),in:Capsule())}.buttonStyle(.plain)
+                        Button{session.layer{layer in layer.badge=nil;layer.color = .black;layer.gradient=false;layer.outline = .white;layer.outlineWidth=5;layer.outerOutlineWidth=0;layer.gloss=false}}label:{Text(tr("بدون خلفية","No fill")).font(.caption.weight(.bold)).padding(9).background(.secondary.opacity(0.1),in:Capsule())}.buttonStyle(.plain)
                     }
                 }
             }
@@ -291,7 +316,8 @@ struct EditorView: View {
                 if l.badge?.shape == .rounded { slider(tr("استدارة الزوايا","Corner roundness"),badgeBinding(\.roundness,fallback:0.3),range:0...0.5,step:0.01,percent:true) }
                 colorPicker(tr("لون إطار الخلفية","Badge border"),badgeBinding(\.border,fallback:.white))
                 slider(tr("سماكة الإطار","Border width"),badgeBinding(\.borderWidth,fallback:0),range:0...15,step:0.5)
-                if l.kind == .text { Button(tr("نص أبيض عريض","Bold white text")){session.layer{$0.font = StudioFont.bold;$0.color = .white;$0.outlineWidth = 0}}.buttonStyle(.bordered) }
+                Toggle(tr("إطار خياطة مرسوم","Stitched border"),isOn:Binding(get:{session.selected?.badge?.stitched ?? false},set:{v in session.layer{layer in var b=layer.badge ?? TextBadge();b.stitched=v;layer.badge=b}}))
+                if l.kind == .text { Button(tr("نص أبيض عريض","Bold white text")){session.layer{$0.font = StudioFont.bold;$0.color = .white;$0.gradient=false;$0.outlineWidth = 0;$0.outerOutlineWidth=0}}.buttonStyle(.bordered) }
             }
         }
     }

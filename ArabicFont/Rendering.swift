@@ -26,8 +26,8 @@ import libwebp
         }
         let text = NSAttributedString(string:l.text.isEmpty ? " " : l.text,attributes:textAttributes(l))
         if let badge = l.badge {
-            let px = l.size*badge.horizontal + l.outlineWidth*0.5
-            let py = l.size*badge.vertical + l.outlineWidth*0.5
+            let px = l.size*badge.horizontal + (l.outlineWidth+(l.outerOutlineWidth ?? 0))*0.5
+            let py = l.size*badge.vertical + (l.outlineWidth+(l.outerOutlineWidth ?? 0))*0.5
             let available = max(12,width-px*2)
             let measured = text.boundingRect(with:CGSize(width:available,height:100_000),options:options,context:nil)
             let w = min(width,max(l.size,ceil(measured.width)+px*2+4))
@@ -44,6 +44,80 @@ import libwebp
         case .rounded: return UIBezierPath(roundedRect:rect,cornerRadius:min(rect.width,rect.height)*max(0,min(0.5,badge.roundness)))
         case .rectangle: return UIBezierPath(rect:rect)
         }
+    }
+    private static func decorationPath(_ kind:ShapeKind,rect:CGRect) -> UIBezierPath {
+        let p=UIBezierPath()
+        switch kind {
+        case .circle: return UIBezierPath(ovalIn:rect)
+        case .rounded: return UIBezierPath(roundedRect:rect,cornerRadius:min(rect.width,rect.height)*0.23)
+        case .rectangle: return UIBezierPath(rect:rect)
+        case .heart:
+            p.move(to:CGPoint(x:0.5,y:0.94))
+            p.addCurve(to:CGPoint(x:0.09,y:0.21),controlPoint1:CGPoint(x:0.25,y:0.76),controlPoint2:CGPoint(x:-0.09,y:0.43))
+            p.addCurve(to:CGPoint(x:0.5,y:0.26),controlPoint1:CGPoint(x:0.20,y:0.025),controlPoint2:CGPoint(x:0.42,y:0.09))
+            p.addCurve(to:CGPoint(x:0.91,y:0.21),controlPoint1:CGPoint(x:0.58,y:0.09),controlPoint2:CGPoint(x:0.80,y:0.025))
+            p.addCurve(to:CGPoint(x:0.5,y:0.94),controlPoint1:CGPoint(x:1.09,y:0.43),controlPoint2:CGPoint(x:0.75,y:0.76));p.close()
+        case .star,.sparkle,.flower:
+            let count=kind == .flower ? 120 : kind == .star ? 10 : 8
+            for j in 0..<count {
+                let a=Double(j)*2*Double.pi/Double(count)-Double.pi/2
+                let radius:Double
+                if kind == .flower {radius=0.36+0.12*cos(5*(a+Double.pi/2))}
+                else {radius=j.isMultiple(of:2) ? 0.48 : (kind == .star ? 0.23 : 0.115)}
+                let q=CGPoint(x:0.5+radius*cos(a),y:0.5+radius*sin(a))
+                if j==0 {p.move(to:q)}else{p.addLine(to:q)}
+            }
+            p.close()
+        case .swirl:
+            p.move(to:CGPoint(x:0.12,y:0.84));p.addCurve(to:CGPoint(x:0.77,y:0.53),controlPoint1:CGPoint(x:0.97,y:0.99),controlPoint2:CGPoint(x:0.96,y:0.61))
+            p.addCurve(to:CGPoint(x:0.32,y:0.54),controlPoint1:CGPoint(x:0.48,y:0.32),controlPoint2:CGPoint(x:0.26,y:0.38))
+            p.addCurve(to:CGPoint(x:0.87,y:0.10),controlPoint1:CGPoint(x:0.42,y:0.84),controlPoint2:CGPoint(x:0.94,y:0.62))
+        case .rays:
+            for (a,b) in [(CGPoint(x:0.14,y:0.77),CGPoint(x:0.43,y:0.56)),(CGPoint(x:0.47,y:0.45),CGPoint(x:0.46,y:0.09)),(CGPoint(x:0.57,y:0.54),CGPoint(x:0.89,y:0.30))] {p.move(to:a);p.addLine(to:b)}
+        }
+        let shape = (kind == .swirl || kind == .rays) ? UIBezierPath(cgPath:p.cgPath.copy(strokingWithWidth:0.095,lineCap:.round,lineJoin:.round,miterLimit:4)) : p
+        shape.apply(CGAffineTransform(scaleX:rect.width,y:rect.height).concatenating(CGAffineTransform(translationX:rect.minX,y:rect.minY)))
+        return shape
+    }
+    private static func strokeText(_ l:DesignLayer,box:CGRect,color:Ink,width:Double) {
+        guard width>0 else{return}
+        var attrs=textAttributes(l,color:color.ui)
+        attrs[.strokeColor]=color.ui;attrs[.strokeWidth] = -100*width/max(1,l.size)
+        NSAttributedString(string:l.text,attributes:attrs).draw(with:box,options:options,context:nil)
+    }
+    private static func drawEmoji(_ l:DesignLayer,box:CGRect) {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        guard box.width>0,box.height>0,box.width*box.height<4_000_000 else{return}
+        let image=UIGraphicsImageRenderer(size:box.size,format:format).image{ctx in
+            let local=CGRect(origin:.zero,size:box.size)
+            NSAttributedString(string:l.text,attributes:textAttributes(l)).draw(with:local,options:options,context:nil)
+            if l.gloss == true {ctx.cgContext.setBlendMode(.sourceAtop);glossy(ctx.cgContext,rect:local)}
+        }
+        func outline(_ ink:Ink,_ radius:Double) {
+            guard radius>0 else{return}
+            let mask=image.withTintColor(ink.ui,renderingMode:.alwaysOriginal)
+            for ring in [0.5,1.0] {
+                for j in 0..<16 {
+                    let a=Double(j)*Double.pi/8
+                    mask.draw(in:box.offsetBy(dx:cos(a)*radius*ring,dy:sin(a)*radius*ring))
+                }
+            }
+        }
+        if let outer=l.outerOutlineWidth,outer>0 {outline(l.outerOutline ?? .black,l.outlineWidth+outer)}
+        outline(l.outline,l.outlineWidth)
+        image.draw(in:box)
+    }
+    private static func stitch(_ badge:TextBadge,rect:CGRect) {
+        guard badge.stitched == true,rect.width>16,rect.height>16 else{return}
+        let inset=max(4,min(rect.width,rect.height)*0.075)
+        let seam=badgePath(badge,rect:rect.insetBy(dx:inset,dy:inset))
+        let dash:[CGFloat]=[max(3,inset*0.85),max(2,inset*0.55)]
+        seam.setLineDash(dash,count:dash.count,phase:0);seam.lineWidth=max(1,inset*0.22)
+        UIColor.white.withAlphaComponent(0.75).setStroke();seam.stroke()
+    }
+    private static func glossy(_ cg:CGContext,rect:CGRect) {
+        guard let g=CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:[UIColor.white.withAlphaComponent(0.42).cgColor,UIColor.white.withAlphaComponent(0).cgColor] as CFArray,locations:[0,1]) else{return}
+        cg.drawLinearGradient(g,start:CGPoint(x:rect.minX,y:rect.minY),end:CGPoint(x:rect.minX,y:rect.midY),options:[])
     }
     static func transform(_ l: DesignLayer, in d: Design) -> CGAffineTransform {
         CGAffineTransform(translationX:l.x*Double(d.width),y:l.y*Double(d.height))
@@ -89,15 +163,21 @@ import libwebp
                     else { badge.color.ui.setFill(); path.fill() }
                     cg.restoreGState()
                     if badge.borderWidth > 0 { badge.border.ui.setStroke(); path.lineWidth = badge.borderWidth; path.stroke() }
+                    stitch(badge,rect:rect)
                     box = rect.insetBy(dx:l.size*badge.horizontal,dy:l.size*badge.vertical)
                 }
                 let measured = attributed.boundingRect(with:CGSize(width:box.width,height:100_000),options:options,context:nil)
                 if measured.height < box.height { box.origin.y += (box.height-measured.height)/2; box.size.height = measured.height+1 }
 
+                if l.emojiSticker == true {
+                    drawEmoji(l,box:box)
+                    break
+                }
+                if let outer=l.outerOutlineWidth,outer>0 {
+                    strokeText(l,box:box,color:l.outerOutline ?? .black,width:l.outlineWidth+outer)
+                }
                 if l.outlineWidth > 0 {
-                    var outlineAttrs = textAttributes(l,color:l.outline.ui,stroke:true)
-                    outlineAttrs[.strokeWidth] = 100*l.outlineWidth/max(1,l.size)
-                    NSAttributedString(string:l.text,attributes:outlineAttrs).draw(with:box,options:options,context:nil)
+                    strokeText(l,box:box,color:l.outline,width:l.outlineWidth)
                 }
                 if l.gradient {
                     // Mask gradient by the glyph alpha, leaving the stroke untouched.
@@ -109,6 +189,7 @@ import libwebp
                             NSAttributedString(string:l.text,attributes:textAttributes(l,color:.white)).draw(with:local,options:options,context:nil)
                             ctx.cgContext.setBlendMode(.sourceIn)
                             gradient(ctx.cgContext,rect:local,from:l.color,to:l.secondary)
+                            if l.gloss == true {ctx.cgContext.setBlendMode(.sourceAtop);glossy(ctx.cgContext,rect:local)}
                         }
                         image.draw(in:box)
                     } else { attributed.draw(with:box,options:options,context:nil) }
@@ -148,15 +229,20 @@ import libwebp
                     }else{drawPhoto(image,in:rect,fill:false,cg:cg)}
                 }
             case .shape:
-                let path: UIBezierPath
-                switch l.shape {
-                case .circle: path = UIBezierPath(ovalIn:rect)
-                case .rounded: path = UIBezierPath(roundedRect:rect,cornerRadius:min(rect.width,rect.height)*0.23)
-                case .rectangle: path = UIBezierPath(rect:rect)
+                let path=decorationPath(l.shape,rect:rect)
+                path.lineJoinStyle = .round;path.lineCapStyle = .round
+                if let outer=l.outerOutlineWidth,outer>0 {
+                    (l.outerOutline ?? .white).ui.setStroke();path.lineWidth=l.outlineWidth+outer*2;path.stroke()
                 }
                 cg.saveGState(); path.addClip()
                 if l.gradient { gradient(cg,rect:rect,from:l.color,to:l.secondary) }
                 else { l.color.ui.setFill(); path.fill() }
+                if l.gloss == true {glossy(cg,rect:rect)}
+                if l.shape == .flower {
+                    let r=min(rect.width,rect.height)*0.15
+                    UIColor(red:1,green:0.78,blue:0.24,alpha:1).setFill()
+                    UIBezierPath(ovalIn:CGRect(x:rect.midX-r,y:rect.midY-r,width:r*2,height:r*2)).fill()
+                }
                 cg.restoreGState()
                 if l.outlineWidth > 0 { l.outline.ui.setStroke(); path.lineWidth = l.outlineWidth; path.stroke() }
             }

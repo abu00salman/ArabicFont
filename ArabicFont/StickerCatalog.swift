@@ -12,7 +12,7 @@ struct StickerTemplate: Identifiable {
     var title: String { tr(ar,en) }
     func instantiate() -> Design { var d = design;d.id = UUID();d.updated = Date();d.title = title;return d }
     static let categories = [
-        ("all","الكل","All"),("ramadan","رمضان","Ramadan"),("eid","العيد","Eid"),("dua","أدعية","Prayers"),("daily","يوميات","Daily"),("greetings","تهاني","Greetings"),("love","مشاعر","Love"),("favorites","المفضلة","Favorites"),("imported","مستوردة","Imported")
+        ("all","الكل","All"),("pop","ملونة ومرحة","Color pop"),("ramadan","رمضان","Ramadan"),("eid","العيد","Eid"),("dua","أدعية","Prayers"),("daily","يوميات","Daily"),("greetings","تهاني","Greetings"),("love","مشاعر","Love"),("favorites","المفضلة","Favorites"),("imported","مستوردة","Imported")
     ]
     static func catalog() -> [Self] {
         // Original composed typography: all words, ornaments and symbols are independent layers.
@@ -46,7 +46,18 @@ struct StickerTemplate: Identifiable {
         }
         let plum = Ink(0x582FB0),gold = Ink(0xD79120),ink = Ink(0x223B59),green = Ink(0x087D6B),orange = Ink(0xCB4F26),rose = Ink(0xB82D5C),blue = Ink(0x236EAA),black = Ink(0x191831)
         let naskh = "NotoNaskhArabic-Bold",kufi = "NotoKufiArabic-Bold",sans = "NotoSansArabic-Bold",nastaliq = "NotoNastaliqUrdu-Bold"
-        return [
+        let pop:[(String,String,String,[String],Int)] = [
+            ("pop-evening","أسعد الله مساءكم","Have a lovely evening",["أسعد","الله","مساءكم"],0),
+            ("pop-morning","صباح الورد","Good morning",["صباح","الورد"],1),
+            ("pop-thanks","شكراً من القلب","Thank you",["شكراً","من القلب"],2),
+            ("pop-blessing","بارك الله فيكم","Bless you",["بارك","الله","فيكم"],3),
+            ("pop-welcome","يا هلا وغلا","Welcome",["يا هلا","وغلا"],4),
+            ("pop-congrats","ألف مبروك","Congrats",["ألف","مبروك"],0),
+            ("pop-eid","عيدكم سعيد","Happy Eid",["عيدكم","سعيد"],2),
+            ("pop-prayer","الله يحفظكم","May God protect you",["الله","يحفظكم"],1)
+        ]
+        let colorful=pop.map{Self(id:$0.0,ar:$0.1,en:$0.2,category:"pop",design:PopStickerStyle.design($0.1,lines:$0.3,palette:$0.4))}
+        return colorful + [
             compose("ramadan1","رمضان كريم","Ramadan Kareem","ramadan",["رَمَضَان","كَرِيم"],[gold,green],naskh,"🌙"),
             compose("ramadan2","أهلاً رمضان","Hello Ramadan","ramadan",["أهلاً","رمضان"],[plum,rose],nastaliq,"✨"),
             compose("ramadan3","رمضان مبارك","Blessed Ramadan","ramadan",["رمضان","مبارك"],[green,gold],kufi,"🌙"),
@@ -205,21 +216,51 @@ struct StickerStartView: View {
     }
 }
 struct EmojiChooser: View {
-    let choose:(String)->Void
+    let choose:(DesignLayer)->Void
+    let canvasWidth:Double
     @Environment(\.dismiss) private var dismiss
     @State private var custom=""
+    @State private var stickerStyle=true
+    @State private var decorations=false
+    private func emojiLayer(_ text:String)->DesignLayer {
+        var layer=StickerParts.emoji(text);layer.size=canvasWidth*0.19
+        if !stickerStyle {layer.emojiSticker=false;layer.outlineWidth=0;layer.outerOutlineWidth=0}
+        else {layer.outlineWidth=canvasWidth*0.010;layer.outerOutlineWidth=canvasWidth*0.004}
+        return layer
+    }
     private let emoji = ["😀","😂","🥹","😍","🥰","😘","😎","🤩","😊","🤍","❤️","💜","🩷","💛","💙","💚","🔥","✨","⭐️","🌙","☀️","🌟","🎉","🎊","🎁","🎈","🎂","🌹","🌷","🌿","🪴","🕌","🕋","📿","🤲","🙏","👍","👏","🙌","💪","🤝","🫶","👋","☕️","🍃","🦋","🕊️","💐","🏆","💯","✅","❣️","💎","🥳","🤔","😴","🌸","🍀","🦅","🇸🇦"]
     var body:some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing:17){
-                    HStack{
-                        TextField(tr("اكتب أي إيموجي","Type any emoji"),text:$custom).textFieldStyle(.roundedBorder)
-                        Button(tr("أضف","Add")){choose(String(custom.prefix(20)));dismiss()}.disabled(custom.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).buttonStyle(.borderedProminent)
+                    Picker(tr("النوع","Kind"),selection:$decorations) {
+                        Text(tr("إيموجي","Emoji")).tag(false)
+                        Text(tr("زخارف ملونة","Decorations")).tag(true)
+                    }.pickerStyle(.segmented)
+                    if decorations {
+                        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:12) {
+                            ForEach(Array(ShapeKind.decorations.enumerated()),id:\.offset) { index,kind in
+                                Button {
+                                    choose(PopStickerStyle.decoration(kind,index:index,canvasWidth:canvasWidth));dismiss()
+                                } label:{
+                                    VStack(spacing:8) {
+                                        Image(systemName:kind.symbol).font(.system(size:35,weight:.semibold))
+                                            .foregroundStyle(LinearGradient(colors:[PopStickerStyle.lights[index%5].color,PopStickerStyle.colors[index%5].color],startPoint:.topLeading,endPoint:.bottomTrailing))
+                                        Text(kind.label).font(.caption).foregroundStyle(.primary)
+                                    }.frame(maxWidth:.infinity,minHeight:82).background(.secondary.opacity(0.075),in:RoundedRectangle(cornerRadius:16))
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    } else {
+                        Toggle(tr("حد ملصق أبيض حول الإيموجي","White sticker outline"),isOn:$stickerStyle).tint(StudioStyle.teal)
+                        HStack{
+                            TextField(tr("اكتب أي إيموجي","Type any emoji"),text:$custom).textFieldStyle(.roundedBorder)
+                            Button(tr("أضف","Add")){choose(emojiLayer(String(custom.prefix(20))));dismiss()}.disabled(custom.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).buttonStyle(.borderedProminent)
+                        }
+                        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:6),spacing:8){ForEach(emoji,id:\.self){character in
+                            Button{choose(emojiLayer(character));dismiss()}label:{Text(character).font(.system(size:32)).frame(maxWidth:.infinity,minHeight:46).background(.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:13))}.buttonStyle(.plain)
+                        }}
                     }
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:6),spacing:8){ForEach(emoji,id:\.self){character in
-                        Button{choose(character);dismiss()}label:{Text(character).font(.system(size:32)).frame(maxWidth:.infinity,minHeight:46).background(.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:13))}.buttonStyle(.plain)
-                    }}
                 }.padding(18)
             }.navigationTitle(tr("الإيموجي","Emoji")).navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.confirmationAction){Button(tr("تم","Done")){dismiss()}}}
         }

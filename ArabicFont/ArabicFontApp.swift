@@ -56,7 +56,7 @@ struct StickerHome: View {
     let new:()->Void
     let catalog:()->Void
     let stickers:()->Void
-    private let featured = StickerTemplate.catalog().filter{["daily1","ramadan1","eid1","dua4","love1","congrats"].contains($0.id)}
+    private let featured = StickerTemplate.catalog().filter{["pop-evening","pop-morning","pop-thanks","pop-blessing","daily1","ramadan1","eid1","dua4","love1","congrats"].contains($0.id)}
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:23) {

@@ -13,7 +13,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Payload"
 ditto "$app" "$stage/Payload/ArabicFont.app"
-rm -f dist/StickerPro-1.0.3-unsigned.ipa
-(cd "$stage" && zip -qry "$OLDPWD/dist/StickerPro-1.0.3-unsigned.ipa" Payload)
-unzip -tq dist/StickerPro-1.0.3-unsigned.ipa
+rm -f dist/StickerPro-1.0.4-unsigned.ipa
+(cd "$stage" && zip -qry "$OLDPWD/dist/StickerPro-1.0.4-unsigned.ipa" Payload)
+unzip -tq dist/StickerPro-1.0.4-unsigned.ipa
 shasum -a 256 dist/*.ipa >dist/SHA256SUMS.txt

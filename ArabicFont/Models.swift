@@ -31,8 +31,35 @@ enum TextAlign: String, CaseIterable, Codable { case leading, center, trailing
     var ui: NSTextAlignment { switch self { case .leading: return .natural; case .center: return .center; case .trailing: return .left } }
     var label: String { switch self { case .leading: return tr("بداية","Start"); case .center: return tr("وسط","Center"); case .trailing: return tr("نهاية","End") } }
 }
-enum ShapeKind: String, CaseIterable, Codable { case rounded, circle, rectangle
-    var label: String { switch self { case .rounded: return tr("مستدير","Rounded"); case .circle: return tr("دائرة","Ellipse"); case .rectangle: return tr("مربع","Rectangle") } }
+enum ShapeKind: String, CaseIterable, Codable {
+    case rounded, circle, rectangle, heart, star, sparkle, flower, swirl, rays
+    var label: String {
+        switch self {
+        case .rounded: return tr("مستدير","Rounded")
+        case .circle: return tr("دائرة","Ellipse")
+        case .rectangle: return tr("مربع","Rectangle")
+        case .heart: return tr("قلب","Heart")
+        case .star: return tr("نجمة","Star")
+        case .sparkle: return tr("لمعة","Sparkle")
+        case .flower: return tr("زهرة","Flower")
+        case .swirl: return tr("زخرفة","Swirl")
+        case .rays: return tr("لمسات","Rays")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .rounded:return "capsule.fill"
+        case .circle:return "circle.fill"
+        case .rectangle:return "square.fill"
+        case .heart:return "heart.fill"
+        case .star:return "star.fill"
+        case .sparkle:return "sparkle"
+        case .flower:return "camera.macro"
+        case .swirl:return "scribble.variable"
+        case .rays:return "sun.max"
+        }
+    }
+    static let decorations:[Self] = [.heart,.star,.sparkle,.flower,.swirl,.rays,.circle]
 }
 enum BadgeShape: String, Codable, CaseIterable {
     case capsule, rounded, rectangle
@@ -48,6 +75,7 @@ struct TextBadge: Codable, Equatable {
     var border = Ink.white
     var borderWidth: Double = 0
     var roundness: Double = 0.30
+    var stitched: Bool? = nil
 }
 struct DesignLayer: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -60,6 +88,10 @@ struct DesignLayer: Identifiable, Codable, Equatable {
     var gradient = false
     var outline = Ink.white
     var outlineWidth: Double = 0
+    var outerOutline: Ink? = nil
+    var outerOutlineWidth: Double? = nil
+    var emojiSticker: Bool? = nil
+    var gloss: Bool? = nil
     var shadow = Ink(0x000000, alpha: 0.4)
     var shadowRadius: Double = 0
     var shadowX: Double = 4
@@ -85,7 +117,7 @@ struct DesignLayer: Identifiable, Codable, Equatable {
         switch kind {
         case .text: return text.isEmpty ? tr("نص","Text") : String(text.prefix(42))
         case .photo: return artworkTitle ?? tr("صورة","Photo")
-        case .shape: return tr("شكل","Shape")
+        case .shape: return shape.label
         }
     }
     static func photo(_ asset: String, aspect: Double) -> Self {

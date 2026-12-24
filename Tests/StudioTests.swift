@@ -153,6 +153,40 @@ final class StudioTests:XCTestCase {
         XCTAssertEqual(a["tray_image"] as? String,b["tray_image"] as? String)
         XCTAssertEqual((b["stickers"] as? [[String:Any]])?.count,4)
     }
+    @MainActor func testColorPopTemplatesAndEditableDecorationExport() throws {
+        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        let store=StudioStore(root:temp)
+        let templates=StickerTemplate.catalog().filter{$0.category=="pop"}
+        XCTAssertEqual(templates.count,8)
+        let template=try XCTUnwrap(templates.first)
+        let design=template.instantiate()
+        XCTAssertTrue(design.transparent)
+        XCTAssertEqual(design.layers.filter{$0.kind == .text}.count,3)
+        XCTAssertEqual(design.layers.filter{$0.kind == .shape}.count,8)
+        XCTAssertTrue(design.layers.filter{$0.kind == .text}.allSatisfy{$0.badge?.stitched == true && ($0.outerOutlineWidth ?? 0)>0})
+        let decoded=try JSONDecoder().decode(Design.self,from:JSONEncoder().encode(design))
+        XCTAssertEqual(decoded,design)
+        let session=EditorSession(decoded,store:store)
+        session.selection=design.layers[0].id
+        let around=PopStickerStyle.surround(design.layers[0],design:design)
+        session.addParts(around)
+        XCTAssertEqual(session.design.layers.count,design.layers.count+5)
+        session.undo()
+        XCTAssertEqual(session.design.layers.count,design.layers.count)
+        let image=ArtworkRenderer.sticker(design,store:store)
+        let cg=try XCTUnwrap(image.cgImage)
+        XCTAssertEqual(cg.width,512);XCTAssertEqual(cg.height,512)
+        XCTAssertNotNil(ArtworkRenderer.alphaBounds(cg))
+        XCTAssertLessThanOrEqual(try StickerTransfer.webp(image).count,99_500)
+        var emoji=Design.blank(width:512,height:512,sticker:true)
+        emoji.layers=[StickerParts.emoji("❤️")]
+        let outlined=try XCTUnwrap(ArtworkRenderer.image(emoji,store:store).cgImage)
+        let bounds=try XCTUnwrap(ArtworkRenderer.alphaBounds(outlined))
+        emoji.layers[0].emojiSticker=false;emoji.layers[0].outlineWidth=0;emoji.layers[0].outerOutlineWidth=0
+        let plain=try XCTUnwrap(ArtworkRenderer.image(emoji,store:store).cgImage)
+        XCTAssertGreaterThanOrEqual(bounds.width,try XCTUnwrap(ArtworkRenderer.alphaBounds(plain)).width)
+    }
     @MainActor func testLegacyDesignDecoding() throws {
         var d = Design.blank();d.layers[0].badge = nil
         let original = try JSONEncoder().encode(d)

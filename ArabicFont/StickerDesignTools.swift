@@ -51,7 +51,73 @@ enum StickerParts {
         var l = DesignLayer()
         l.text = text; l.font = StudioFont.regular; l.size = 96; l.width = 0.45
         l.color = .white; l.shadowRadius = 0; l.x = 0.5; l.y = 0.3
+        l.emojiSticker = true; l.outline = .white; l.outlineWidth = 5; l.outerOutline = Ink(0x563BD8); l.outerOutlineWidth = 2
         return l
+    }
+}
+// Editable vector sticker art; no flattened or copied template assets.
+enum PopStickerStyle {
+    static let colors:[Ink] = [Ink(0x6931C1),Ink(0xE82F7A),Ink(0x078FBA),Ink(0xF2A623),Ink(0x37AD77)]
+    static let lights:[Ink] = [Ink(0xBF91FF),Ink(0xFF91C3),Ink(0x64D8F4),Ink(0xFFE174),Ink(0x9AE5AB)]
+    static let darks:[Ink] = [Ink(0x432272),Ink(0xA51B52),Ink(0x075F83),Ink(0xAE6414),Ink(0x1D7753)]
+    static func style(_ l: inout DesignLayer, index:Int, canvasWidth:Double) {
+        let i = index % colors.count, unit = canvasWidth/512
+        if l.emojiSticker == true {
+            l.outline = .white;l.outlineWidth = 5*unit;l.outerOutline = darks[i];l.outerOutlineWidth = 2*unit
+        } else {
+            l.color=lights[i];l.secondary=colors[i];l.gradient=true
+            l.outline = .white;l.outlineWidth=6*unit;l.outerOutline=darks[i];l.outerOutlineWidth=3*unit
+            var b=TextBadge();b.color=lights[(i+3)%colors.count];b.secondary=colors[(i+3)%colors.count]
+            b.gradient=true;b.shape = .rounded;b.roundness=0.42;b.horizontal=0.30;b.vertical=0.13
+            b.border=Ink.white;b.borderWidth=2*unit;b.stitched=true;l.badge=b
+        }
+        l.shadow=Ink(0x222044,alpha:0.25);l.shadowRadius=3*unit;l.shadowX=0;l.shadowY=4*unit
+        l.gloss=true
+    }
+    static func decoration(_ kind:ShapeKind,index:Int = 0,x:Double = 0.5,y:Double = 0.27,extent:Double = 0.15,rotation:Double = 0,canvasWidth:Double = 512) -> DesignLayer {
+        let i=index % colors.count,unit=canvasWidth/512
+        var l=DesignLayer(kind:.shape)
+        l.shape=kind;l.x=x;l.y=y;l.width=extent;l.height=extent;l.rotation=rotation
+        l.color=lights[i];l.secondary=colors[i];l.gradient=true
+        l.outline = darks[i];l.outlineWidth=2.5*unit;l.outerOutline = .white;l.outerOutlineWidth=3*unit
+        l.shadow=Ink(0x332244,alpha:0.18);l.shadowRadius=2*unit;l.shadowX=0;l.shadowY=2*unit;l.gloss=true
+        return l
+    }
+    static func surround(_ layer:DesignLayer,design:Design) -> [DesignLayer] {
+        let x=layer.x,y=layer.y
+        let horizontal=min(0.39,max(0.15,layer.width*layer.scale*0.46))
+        let vertical=min(0.31,max(0.12,layer.kind == .text ? layer.size*layer.scale/Double(design.height)*0.85 : layer.height*layer.scale*0.55))
+        func clamp(_ n:Double)->Double {min(0.91,max(0.09,n))}
+        let specs:[(ShapeKind,Int,Double,Double,Double,Double)] = [
+            (.heart,1,x-horizontal,y-vertical,0.11,-20),
+            (.sparkle,3,x+horizontal,y-vertical,0.09,12),
+            (.flower,4,x-horizontal,y+vertical,0.10,-10),
+            (.star,2,x+horizontal,y+vertical,0.10,18),
+            (.rays,0,x+horizontal*0.75,y-vertical*1.25,0.07,-12)
+        ]
+        return specs.map { decoration($0.0,index:$0.1,x:clamp($0.2),y:clamp($0.3),extent:$0.4,rotation:$0.5,canvasWidth:Double(design.width)) }
+    }
+    static func design(_ title:String,lines:[String],palette:Int = 0) -> Design {
+        var d=Design.blank(width:512,height:512,sticker:true);d.title=title
+        let spacing=lines.count == 3 ? 0.255 : 0.32
+        var layers:[DesignLayer]=[]
+        for (i,line) in lines.enumerated() {
+            var l=DesignLayer()
+            l.text=line;l.font=StudioFont.bold;l.width=0.78;l.lineSpacing=0
+            l.size=min(lines.count == 3 ? 77 : 88, 348/(Double(max(2,line.count))*0.62+1.1))
+            l.y=0.5+(Double(i)-Double(lines.count-1)/2)*spacing
+            l.x=i % 2 == 0 ? 0.48 : 0.53;l.rotation=i % 2 == 0 ? -4 : 4
+            style(&l,index:(palette+i)%colors.count,canvasWidth:512)
+            layers.append(l)
+        }
+        let ornaments:[(ShapeKind,Int,Double,Double,Double,Double)] = [
+            (.heart,1,0.12,0.14,0.14,-20),(.sparkle,3,0.86,0.12,0.11,10),
+            (.flower,1,0.09,0.45,0.12,-12),(.swirl,0,0.89,0.38,0.12,15),
+            (.heart,2,0.88,0.68,0.13,18),(.star,3,0.13,0.78,0.11,-15),
+            (.rays,4,0.70,0.91,0.09,25),(.circle,1,0.25,0.92,0.035,0)
+        ]
+        d.layers=layers+ornaments.map{decoration($0.0,index:($0.1+palette)%colors.count,x:$0.2,y:$0.3,extent:$0.4,rotation:$0.5)}
+        return d
     }
 }
 struct CalligraphyAsset: Codable, Identifiable, Equatable {
