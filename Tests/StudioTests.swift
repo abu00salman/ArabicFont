@@ -106,6 +106,30 @@ final class StudioTests:XCTestCase {
         }
         XCTAssertThrowsError(try StickerTransfer.payload([record],title:"single",store:store))
     }
+    @MainActor func testAutomaticPackCompletionDoesNotSaveExtraStickers() throws {
+        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        let store=StudioStore(root:temp)
+        let designs=Design.dhikrSingles()
+        let original=try store.addSticker(ArtworkRenderer.sticker(designs[0],store:store),title:designs[0].title)
+        let data=try StickerTransfer.payload([original],title:"One",store:store,complete:true)
+        let json=try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+        let entries=try XCTUnwrap(json["stickers"] as? [[String:Any]])
+        XCTAssertEqual(entries.count,3)
+        let titles=entries.compactMap{$0["accessibility_text"] as? String}
+        XCTAssertEqual(titles.first,original.title)
+        XCTAssertEqual(Set(titles).count,3)
+        XCTAssertEqual(store.stickers.count,1)
+        XCTAssertTrue(store.projects.isEmpty)
+        for entry in entries {
+            let image=try XCTUnwrap(Data(base64Encoded:try XCTUnwrap(entry["image_data"] as? String)))
+            XCTAssertLessThanOrEqual(image.count,99_500)
+        }
+        let second=try store.addSticker(ArtworkRenderer.sticker(designs[1],store:store),title:designs[1].title)
+        XCTAssertEqual(try StickerTransfer.packArtwork([original,second],store:store,complete:true).count,3)
+        XCTAssertEqual(store.stickers.count,2)
+        XCTAssertThrowsError(try StickerTransfer.packArtwork([],store:store,complete:true))
+    }
     @MainActor func testLegacyDesignDecoding() throws {
         var d = Design.blank();d.layers[0].badge = nil
         let original = try JSONEncoder().encode(d)

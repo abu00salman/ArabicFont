@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Photos
 
 struct StickerLibrary: View {
     @ObservedObject var store: StudioStore
@@ -17,7 +18,7 @@ struct StickerLibrary: View {
     @State private var detail: StickerRecord?
     @State private var pendingEdit: Design?
     @State private var favoriteOnly = false
-    @State private var confirmFill = false
+    @State private var singleSticker: StickerRecord?
     private var visible: [StickerRecord] { store.stickers.filter{!favoriteOnly || $0.favorite == true} }
     var body: some View {
         ScrollView {
@@ -36,7 +37,7 @@ struct StickerLibrary: View {
                             Image(systemName:"chevron.forward").font(.caption.weight(.semibold))
                         }.padding(10).background(.background,in:RoundedRectangle(cornerRadius:16))
                     }.buttonStyle(.plain)
-                    Button { addStarter(selectAll:true) } label:{Label(tr("أضف 4 ملصقات أذكار جاهزة","Add 4 ready-to-use stickers"),systemImage:"square.stack").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
+                    Button { addStarter() } label:{Label(tr("أضف 4 ملصقات أذكار جاهزة","Add 4 ready-to-use stickers"),systemImage:"square.stack").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
                 }.padding(16).background(StudioStyle.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:22))
                 HStack {
                     Text(tr("ملصقاتك","Your stickers")).font(.title2.bold())
@@ -62,7 +63,7 @@ struct StickerLibrary: View {
                 }
                 Divider()
                 VStack(alignment:.leading,spacing:12) {
-                    SectionTitle(title:tr("حزمة واتساب","WhatsApp pack"),detail:tr("واتساب يطلب 3–30 ملصقاً في الحزمة. يمكن مشاركة ملصق واحد كصورة PNG من معاينته.","WhatsApp requires 3–30 stickers in a pack. Share a single sticker as PNG from its preview."))
+                    SectionTitle(title:tr("حزمة واتساب","WhatsApp pack"),detail:tr("اختر ملصقاً واحداً لإرساله دون حزمة، أو أضف حزمة إلى واتساب. سنكمل الحزمة آلياً عند الحاجة.","Choose one sticker to send without a pack, or import a pack. We complete packs automatically when needed."))
                     TextField(tr("اسم الحزمة","Pack name"),text:$title).textFieldStyle(.roundedBorder)
                     Toggle(tr("تكبير تلقائي لأقصى مساحة","Maximize sticker automatically"),isOn:$maximize).disabled(busy)
                     Toggle(tr("حد أبيض لتحسين الوضوح","White contrast outline"),isOn:$whiteOutline).disabled(busy)
@@ -71,12 +72,18 @@ struct StickerLibrary: View {
                         ProgressView(value:Double(preparedCount),total:Double(max(1,totalCount)))
                         Text(tr("تجهيز \(preparedCount) من \(totalCount)","Preparing \(preparedCount) of \(totalCount)")).font(.caption).foregroundStyle(.secondary)
                     }
-                    Button {
-                        if selected.count < 3 { confirmFill = true }
-                        else { send() }
-                    } label:{
+                    if selected.count == 1 {
+                        Button {
+                            singleSticker = store.stickers.first(where:{selected.contains($0.id)})
+                        } label:{Label(tr("إرسال ملصق واحد","Send one sticker"),systemImage:"paperplane.fill").frame(maxWidth:.infinity).padding(10)}
+                            .primaryGlass().disabled(busy)
+                    }
+                    if (1...2).contains(selected.count) {
+                        Text(tr("الاستيراد المباشر للحزمة يضيف \(3-selected.count) من الملصقات الجاهزة تلقائياً دون حفظها في مكتبتك.","Direct pack import adds \(3-selected.count) ready-made stickers without saving them to your library.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button {send()} label:{
                         HStack { if busy {ProgressView()};Label(tr("إضافة الحزمة إلى واتساب","Add pack to WhatsApp"),systemImage:"message.fill");Text("· \(selected.count)") }.frame(maxWidth:.infinity).padding(10)
-                    }.primaryGlass().disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }.primaryGlass().disabled(busy || selected.isEmpty || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }.padding(16).background(.secondary.opacity(0.075),in:RoundedRectangle(cornerRadius:19))
                 SectionTitle(title:"iMessage",detail:tr("شارك PNG مباشرة، أو استخدم ملحق التطبيق في الرسائل.","Share a PNG directly or use the Messages app extension."))
                 if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:StudioStore.appGroup) == nil {
@@ -94,15 +101,9 @@ struct StickerLibrary: View {
                 if selected.count < 30 { selected.insert(s.id); selecting = true; detail = nil } else { message = tr("الحد الأقصى ٣٠ ملصقاً.","Maximum 30 stickers.") }
             })
         }
-        .confirmationDialog(tr("إكمال الحزمة","Complete pack"),isPresented:$confirmFill,titleVisibility:.visible) {
-            Button(tr("إضافة ملصقات جاهزة حتى يصبح العدد 3","Add ready-made stickers to reach 3")) {
-                addStarter(selectAll:false); selecting = true
-            }
-            if let single = store.stickers.first(where:{selected.contains($0.id)}) {
-                Button(tr("معاينة ومشاركة الملصق المحدد","Preview & share selected sticker")){detail = single}
-            }
-            Button(tr("إلغاء","Cancel"),role:.cancel){}
-        } message:{Text(tr("يقبل واتساب حزمة من ثلاثة ملصقات على الأقل. اختر ملصقات إضافية ثم اضغط إرسال.","WhatsApp requires a pack of at least three stickers. Add more, then tap send."))}
+        .sheet(item:$singleSticker) { s in
+            SingleStickerView(source:store.stickerImage(s),maximize:maximize,whiteOutline:whiteOutline)
+        }
         .alert(tr("الملصقات","Stickers"),isPresented:Binding(get:{message != nil},set:{if !$0{message = nil}})){Button(tr("تم","OK")){message = nil}} message:{Text(message ?? "")}
     }
     private func stickerCard(_ s: StickerRecord) -> some View {
@@ -134,10 +135,9 @@ struct StickerLibrary: View {
             }
         }
     }
-    private func addStarter(selectAll: Bool) {
+    private func addStarter() {
         do {
             for design in Design.dhikrSingles() {
-                if !selectAll && selected.count >= 3 {break}
                 let record: StickerRecord
                 if let existing = store.stickers.first(where:{$0.title == design.title}) {record = existing}
                 else {
@@ -152,11 +152,11 @@ struct StickerLibrary: View {
     private func send() {
         let items=store.stickers.filter{selected.contains($0.id)}
         let packTitle=title,large=maximize,outline=whiteOutline
-        busy = true;preparedCount=0;totalCount=items.count
+        busy = true;preparedCount=0;totalCount=max(3,items.count)
         Task { @MainActor in
             defer {busy = false}
             do {
-                try await StickerTransfer.send(items,title:packTitle,store:store,maximize:large,whiteOutline:outline,progress:{done,total in preparedCount=done;totalCount=total})
+                try await StickerTransfer.send(items,title:packTitle,store:store,maximize:large,whiteOutline:outline,complete:true,progress:{done,total in preparedCount=done;totalCount=total})
             } catch {message = error.localizedDescription}
         }
     }
@@ -168,6 +168,7 @@ struct StickerDetail: View {
     let select: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
+    @State private var showSingle = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -179,6 +180,7 @@ struct StickerDetail: View {
                     Text(sticker.title).font(.title3.bold())
                     Text("iRaMzi • 512 × 512").font(.caption).foregroundStyle(.secondary)
                     Button(action:edit){Label(tr("تحرير الملصق","Edit sticker"),systemImage:"pencil").frame(maxWidth:.infinity).padding(9)}.primaryGlass()
+                    Button {showSingle=true} label:{Label(tr("إرسال ملصق واحد في واتساب","Send one sticker in WhatsApp"),systemImage:"paperplane.fill").frame(maxWidth:.infinity).padding(9)}.primaryGlass()
                     ShareLink(item:store.stickerDir.appendingPathComponent(sticker.file)){Label(tr("مشاركة ملصق واحد PNG","Share one sticker PNG"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity).padding(9)}.buttonStyle(.bordered)
                     Button {
                         if let png=store.stickerImage(sticker)?.pngData() {UIPasteboard.general.setData(png,forPasteboardType:"public.png");copied=true}
@@ -189,6 +191,7 @@ struct StickerDetail: View {
                 }.padding(20)
             }.navigationTitle(tr("معاينة الملصق","Sticker preview")).navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button(tr("تم","Done")){dismiss()}}}
+            .sheet(isPresented:$showSingle){SingleStickerView(source:store.stickerImage(sticker))}
         }
     }
 }
@@ -202,6 +205,7 @@ struct StickerExportView: View {
     @State private var shareURL: URL?
     @State private var message: String?
     @State private var saved: StickerRecord?
+    @State private var showSingle = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -228,6 +232,7 @@ struct StickerExportView: View {
                             message = tr("تم حفظ الملصق. افتح قسم الملصقات لإضافته إلى واتساب.","Sticker saved. Open Stickers to add it to WhatsApp.")
                         } catch {message=error.localizedDescription}
                     }label:{Label(saved == nil ? tr("حفظ في ملصقاتي","Save to my stickers") : tr("تحديث الملصق","Update sticker"),systemImage:"checkmark.circle").frame(maxWidth:.infinity).padding(9)}.primaryGlass()
+                    Button {showSingle=true} label:{Label(tr("إرسال ملصق واحد في واتساب","Send one sticker in WhatsApp"),systemImage:"paperplane.fill").frame(maxWidth:.infinity).padding(9)}.buttonStyle(.bordered).disabled(preview == nil)
                     if let shareURL {
                         ShareLink(item:shareURL){Label(tr("مشاركة PNG الآن","Share PNG now"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity).padding(9)}.buttonStyle(.bordered)
                     }
@@ -235,6 +240,7 @@ struct StickerExportView: View {
                 }.padding(20)
             }.navigationTitle(tr("تصدير ملصق","Sticker export")).navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button(tr("تم","Done")){dismiss()}}}
+            .sheet(isPresented:$showSingle){SingleStickerView(source:preview,maximize:false)}
             .task(id:"\(fill)-\(trim)") {
                 try? await Task.sleep(nanoseconds:90_000_000)
                 guard !Task.isCancelled else {return}
@@ -245,6 +251,67 @@ struct StickerExportView: View {
                 catch {shareURL=nil;message=error.localizedDescription}
             }
             .alert(tr("الملصقات","Stickers"),isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button(tr("تم","OK")){message=nil}}message:{Text(message ?? "")}
+        }
+    }
+}
+
+
+// A genuine single sticker is created using WhatsApp's own sticker creator.
+// Photos is add-only; no third-party URL scheme can directly import one sticker.
+struct SingleStickerView: View {
+    let source: UIImage?
+    var maximize = true
+    var whiteOutline = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var preview: UIImage?
+    @State private var saving = false
+    @State private var saved = false
+    @State private var error: String?
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:18) {
+                    ZStack {
+                        Checkerboard().clipShape(RoundedRectangle(cornerRadius:22))
+                        if let preview {Image(uiImage:preview).resizable().scaledToFit().padding(6)}
+                    }.frame(height:240)
+                    Text(tr("ملصق واحد، بدون حزمة","One sticker, no pack")).font(.title2.bold())
+                    Text(tr("احفظ الملصق في الصور ثم افتح محادثة في واتساب. من الملصقات اضغط إنشاء، واختر أحدث صورة، ثم أرسلها كملصق.","Save the sticker to Photos, then open a WhatsApp chat. In the stickers tray tap Create, choose the newest image, and send it as a sticker.")).foregroundStyle(.secondary)
+                    Button {save()} label:{
+                        Label(saved ? tr("تم الحفظ في الصور","Saved to Photos") : tr("حفظ الملصق في الصور","Save sticker to Photos"),systemImage:saved ? "checkmark.circle.fill" : "photo.badge.arrow.down").frame(maxWidth:.infinity).padding(10)
+                    }.primaryGlass().disabled(saving || saved || preview == nil)
+                    if saving {ProgressView()}
+                    if saved {
+                        Button {
+                            Task { @MainActor in
+                                guard let url=URL(string:"whatsapp://"), await UIApplication.shared.open(url) else {error=StudioError.noWhatsApp.localizedDescription;return}
+                            }
+                        } label:{Label(tr("فتح واتساب","Open WhatsApp"),systemImage:"message.fill").frame(maxWidth:.infinity).padding(10)}.primaryGlass()
+                        Text(tr("يمكنك إضافة الملصق إلى المفضلة في واتساب بعد إرساله.","You can favorite the sticker in WhatsApp after sending it.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(20)
+            }
+            .navigationTitle(tr("ملصق واحد","Single sticker")).navigationBarTitleDisplayMode(.inline)
+            .toolbar{ToolbarItem(placement:.confirmationAction){Button(tr("تم","Done")){dismiss()}}}
+            .onAppear {if let source {preview=StickerTransfer.preparedImage(source,maximize:maximize,whiteOutline:whiteOutline)}}
+            .alert(tr("الملصقات","Stickers"),isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button(tr("تم","OK")){error=nil}}message:{Text(error ?? "")}
+        }
+    }
+    private func save() {
+        guard let data=preview?.pngData() else {error=StudioError.invalidExport.localizedDescription;return}
+        saving=true
+        Task { @MainActor in
+            defer {saving=false}
+            let status=await PHPhotoLibrary.requestAuthorization(for:.addOnly)
+            guard status == .authorized || status == .limited else {
+                error=tr("اسمح بإضافة الصور من إعدادات الآيفون ثم أعد المحاولة.","Allow adding photos in iPhone Settings, then try again.");return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    PHAssetCreationRequest.forAsset().addResource(with:.photo,data:data,options:nil)
+                }
+                saved=true
+            } catch let failure {error=failure.localizedDescription}
         }
     }
 }

@@ -313,7 +313,7 @@ struct SettingsView: View {
             Form {
                 Section {
                     VStack(spacing:9) {
-                        Image(systemName:"face.smiling.inverse").font(.system(size:54,weight:.bold)).foregroundStyle(.white).frame(width:98,height:98).background(StudioStyle.teal,in:RoundedRectangle(cornerRadius:26))
+                        Image("StickerBrand").resizable().scaledToFit().frame(width:98,height:98).clipShape(RoundedRectangle(cornerRadius:26))
                         Text("Sticker Pro").font(.title2.bold())
                         Text("استوديو الملصقات والمخطوطات").font(.subheadline)
                         Text("iRaMzi © 2026").font(.caption).foregroundStyle(.secondary)

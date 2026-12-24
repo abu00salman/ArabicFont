@@ -369,8 +369,8 @@ struct ArtworkView: UIViewRepresentable {
             image.draw(in:CGRect(x:0,y:0,width:512,height:512))
         }
     }
-    static func stickerEntry(_ item:StickerRecord, data:Data)->[String:Any] {
-        ["image_data":data.base64EncodedString(),"emojis":["✨"],"accessibility_text":String(item.title.prefix(100))]
+    static func stickerEntry(_ title:String, data:Data)->[String:Any] {
+        ["image_data":data.base64EncodedString(),"emojis":["✨"],"accessibility_text":String(title.prefix(100))]
     }
     static func packJSON(_ images:[[String:Any]],title:String,icon:UIImage)throws->Data {
         let cleaned=title.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -382,30 +382,46 @@ struct ArtworkView: UIViewRepresentable {
         let json:[String:Any]=["identifier":UUID().uuidString,"name":String((cleaned.isEmpty ? "iRaMzi Stickers" : cleaned).prefix(100)),"publisher":"iRaMzi","tray_image":png.base64EncodedString(),"animated_sticker_pack":false,"stickers":images]
         return try JSONSerialization.data(withJSONObject:json)
     }
-    static func payload(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false)throws->Data {
-        guard (3...30).contains(items.count) else{throw StudioError.stickerCount}
+    // The public WhatsApp pack protocol requires 3–30 stickers. Optional
+    // completion is transient: never create duplicate projects or sticker records.
+    static func packArtwork(_ items:[StickerRecord],store:StudioStore,complete:Bool) throws -> [(String,UIImage)] {
+        guard (1...30).contains(items.count), complete || items.count >= 3 else {throw StudioError.stickerCount}
+        var result:[(String,UIImage)] = try items.map { item in
+            guard let image=store.stickerImage(item) else {throw StudioError.invalidImage}
+            return (item.title,image)
+        }
+        if complete && result.count < 3 {
+            let used=Set(items.map(\.title))
+            for design in Design.dhikrSingles() where !used.contains(design.title) {
+                if result.count >= 3 {break}
+                result.append((design.title,ArtworkRenderer.sticker(design,store:store)))
+            }
+        }
+        guard (3...30).contains(result.count) else {throw StudioError.stickerCount}
+        return result
+    }
+    static func payload(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false,complete:Bool = false)throws->Data {
+        let artwork=try packArtwork(items,store:store,complete:complete)
         var images:[[String:Any]]=[];var icon:UIImage?
-        for item in items {
-            guard let source=store.stickerImage(item)else{throw StudioError.invalidImage}
+        for (name,source) in artwork {
             let normalized=preparedImage(source,maximize:maximize,whiteOutline:whiteOutline)
             if icon == nil {icon=normalized}
-            images.append(stickerEntry(item,data:try webp(normalized)))
+            images.append(stickerEntry(name,data:try webp(normalized)))
         }
         guard let icon else{throw StudioError.invalidImage}
         return try packJSON(images,title:title,icon:icon)
     }
-    static func send(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false,progress:((Int,Int)->Void)? = nil) async throws {
-        guard (3...30).contains(items.count)else{throw StudioError.stickerCount}
+    static func send(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false,complete:Bool = false,progress:((Int,Int)->Void)? = nil) async throws {
+        let artwork=try packArtwork(items,store:store,complete:complete)
         var images:[[String:Any]]=[];var icon:UIImage?
-        for (index,item) in items.enumerated() {
-            progress?(index,items.count)
-            guard let source=store.stickerImage(item)else{throw StudioError.invalidImage}
-            let normalized=preparedImage(source,maximize:maximize,whiteOutline:whiteOutline)
+        for (index,entry) in artwork.enumerated() {
+            progress?(index,artwork.count)
+            let normalized=preparedImage(entry.1,maximize:maximize,whiteOutline:whiteOutline)
             if icon == nil{icon=normalized}
             guard let cg=normalized.cgImage else{throw StudioError.invalidImage}
             let data=try await Task.detached(priority:.userInitiated){try encodeSticker(cg)}.value
-            images.append(stickerEntry(item,data:data))
-            progress?(index+1,items.count)
+            images.append(stickerEntry(entry.0,data:data))
+            progress?(index+1,artwork.count)
         }
         guard let icon else{throw StudioError.invalidImage}
         let data=try packJSON(images,title:title,icon:icon)
