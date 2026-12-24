@@ -193,6 +193,27 @@ struct StickerRecord: Identifiable, Codable, Equatable {
     var favorite: Bool? = nil
 }
 
+// A stable local identity, name and ordered sticker IDs survive app updates.
+struct WhatsAppPackState: Codable, Equatable {
+    var identifier = "iramzi-" + UUID().uuidString
+    var title = "iRaMzi Stickers"
+    var members: [UUID] = []
+    var openedWhatsApp = false
+    static func load(from root:URL) -> Self {
+        guard let data=try? Data(contentsOf:root.appendingPathComponent("whatsapp-pack.json")),
+              let pack=try? JSONDecoder().decode(Self.self,from:data) else {return Self()}
+        return pack
+    }
+    func save(to root:URL) throws {
+        try JSONEncoder().encode(self).write(to:root.appendingPathComponent("whatsapp-pack.json"),options:.atomic)
+    }
+    mutating func merge(_ ids:[UUID], available:Set<UUID>) throws {
+        var next=members.filter{available.contains($0)}
+        for id in ids where available.contains(id) && !next.contains(id) {next.append(id)}
+        guard next.count <= 30 else {throw StudioError.stickerCount}
+        members=next
+    }
+}
 @MainActor final class StudioStore: ObservableObject {
     @Published private(set) var projects: [Design] = []
     @Published private(set) var stickers: [StickerRecord] = []

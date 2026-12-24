@@ -372,14 +372,14 @@ struct ArtworkView: UIViewRepresentable {
     static func stickerEntry(_ title:String, data:Data)->[String:Any] {
         ["image_data":data.base64EncodedString(),"emojis":["✨"],"accessibility_text":String(title.prefix(100))]
     }
-    static func packJSON(_ images:[[String:Any]],title:String,icon:UIImage)throws->Data {
+    static func packJSON(_ images:[[String:Any]],title:String,icon:UIImage,identifier:String = UUID().uuidString)throws->Data {
         let cleaned=title.trimmingCharacters(in:.whitespacesAndNewlines)
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
         let tray=UIGraphicsImageRenderer(size:CGSize(width:96,height:96),format:format).image{_ in
             icon.draw(in:CGRect(x:0,y:0,width:96,height:96))
         }
         guard let png=tray.pngData(),png.count <= 50_000 else{throw StudioError.invalidExport}
-        let json:[String:Any]=["identifier":UUID().uuidString,"name":String((cleaned.isEmpty ? "iRaMzi Stickers" : cleaned).prefix(100)),"publisher":"iRaMzi","tray_image":png.base64EncodedString(),"animated_sticker_pack":false,"stickers":images]
+        let json:[String:Any]=["identifier":identifier,"name":String((cleaned.isEmpty ? "iRaMzi Stickers" : cleaned).prefix(100)),"publisher":"iRaMzi","tray_image":png.base64EncodedString(),"animated_sticker_pack":false,"stickers":images]
         return try JSONSerialization.data(withJSONObject:json)
     }
     // The public WhatsApp pack protocol requires 3–30 stickers. Optional
@@ -400,7 +400,7 @@ struct ArtworkView: UIViewRepresentable {
         guard (3...30).contains(result.count) else {throw StudioError.stickerCount}
         return result
     }
-    static func payload(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false,complete:Bool = false)throws->Data {
+    static func payload(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false,complete:Bool = false,identifier:String = UUID().uuidString,stableTray:Bool = false)throws->Data {
         let artwork=try packArtwork(items,store:store,complete:complete)
         var images:[[String:Any]]=[];var icon:UIImage?
         for (name,source) in artwork {
@@ -409,9 +409,9 @@ struct ArtworkView: UIViewRepresentable {
             images.append(stickerEntry(name,data:try webp(normalized)))
         }
         guard let icon else{throw StudioError.invalidImage}
-        return try packJSON(images,title:title,icon:icon)
+        return try packJSON(images,title:title,icon:stableTray ? (UIImage(named:"StickerBrand") ?? icon) : icon,identifier:identifier)
     }
-    static func send(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false,complete:Bool = false,progress:((Int,Int)->Void)? = nil) async throws {
+    static func send(_ items:[StickerRecord],title:String,store:StudioStore,maximize:Bool = true,whiteOutline:Bool = false,complete:Bool = false,identifier:String = UUID().uuidString,stableTray:Bool = false,progress:((Int,Int)->Void)? = nil) async throws {
         let artwork=try packArtwork(items,store:store,complete:complete)
         var images:[[String:Any]]=[];var icon:UIImage?
         for (index,entry) in artwork.enumerated() {
@@ -424,7 +424,7 @@ struct ArtworkView: UIViewRepresentable {
             progress?(index+1,artwork.count)
         }
         guard let icon else{throw StudioError.invalidImage}
-        let data=try packJSON(images,title:title,icon:icon)
+        let data=try packJSON(images,title:title,icon:stableTray ? (UIImage(named:"StickerBrand") ?? icon) : icon,identifier:identifier)
         guard let link=URL(string:"whatsapp://stickerPack")else{throw StudioError.noWhatsApp}
         UIPasteboard.general.setItems([["net.whatsapp.third-party.sticker-pack":data]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(180)])
         guard await UIApplication.shared.open(link)else{throw StudioError.noWhatsApp}

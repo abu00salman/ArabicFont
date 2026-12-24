@@ -130,6 +130,29 @@ final class StudioTests:XCTestCase {
         XCTAssertEqual(store.stickers.count,2)
         XCTAssertThrowsError(try StickerTransfer.packArtwork([],store:store,complete:true))
     }
+    @MainActor func testPersistentPackMergeAndStableIdentity() throws {
+        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        let store=StudioStore(root:temp)
+        let designs=Design.dhikrSingles()
+        let records=try designs.map{try store.addSticker(ArtworkRenderer.sticker($0,store:store),title:$0.title)}
+        var pack=WhatsAppPackState()
+        let id=pack.identifier
+        let available=Set(records.map(\.id))
+        try pack.merge(Array(records.prefix(3)).map(\.id),available:available)
+        try pack.save(to:temp)
+        pack=WhatsAppPackState.load(from:temp)
+        try pack.merge([records[3].id,records[0].id],available:available)
+        XCTAssertEqual(pack.identifier,id)
+        XCTAssertEqual(pack.members,records.map(\.id))
+        let first=try StickerTransfer.payload(Array(records.prefix(3)),title:pack.title,store:store,identifier:id,stableTray:true)
+        let second=try StickerTransfer.payload(records,title:pack.title,store:store,identifier:id,stableTray:true)
+        let a=try XCTUnwrap(JSONSerialization.jsonObject(with:first) as? [String:Any])
+        let b=try XCTUnwrap(JSONSerialization.jsonObject(with:second) as? [String:Any])
+        XCTAssertEqual(a["identifier"] as? String,b["identifier"] as? String)
+        XCTAssertEqual(a["tray_image"] as? String,b["tray_image"] as? String)
+        XCTAssertEqual((b["stickers"] as? [[String:Any]])?.count,4)
+    }
     @MainActor func testLegacyDesignDecoding() throws {
         var d = Design.blank();d.layers[0].badge = nil
         let original = try JSONEncoder().encode(d)
