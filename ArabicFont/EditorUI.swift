@@ -24,6 +24,7 @@ struct EditorView: View {
     @State private var replacingParts = false
     @State private var export = false
     @State private var stickerExport = false
+    @State private var showingMadd = false
     @State private var editingText = false
     @State private var photo: PhotosPickerItem?
     @State private var bgPhoto: PhotosPickerItem?
@@ -91,6 +92,14 @@ struct EditorView: View {
             }
         }
         .sheet(isPresented:$chooseFont){ NavigationStack {FontBrowser(library:fonts,choose:{face in session.layer{$0.font = face.postScript}})} }
+        .sheet(isPresented:$showingMadd) {
+            if let l = session.selected {
+                MaddSheet(original:l.text,fontName:l.font) { value in
+                    session.layer { $0.text = value }
+                    session.flush()
+                }
+            }
+        }
         .sheet(isPresented:$editingText){ textSheet }
         .sheet(isPresented:$choosingEmoji){EmojiChooser(choose:{layer in session.add(layer);tool = layer.kind == .shape ? .paint : .effects},canvasWidth:Double(session.design.width))}
         .sheet(isPresented:$choosingArtwork){
@@ -136,6 +145,9 @@ struct EditorView: View {
                 if l.kind == .text {
                     Button {editingText = true} label:{ HStack{Text(l.text).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading);Image(systemName:"pencil")}.padding(12).background(.background,in:RoundedRectangle(cornerRadius:12)) }.buttonStyle(.plain)
                     HStack {
+                        Button { showingMadd = true } label: {
+                            Label(tr("مدّ","Stretch"),systemImage:"arrow.left.and.right").fixedSize()
+                        }.buttonStyle(.borderedProminent)
                         Button(tr("تقسيم الكلمات","Split words")){phraseInput=l.text;partsMode = .words;replacingParts=true;addingParts=true}.buttonStyle(.bordered)
                         Button(tr("نمط سريع","Quick style")){tool = .badge}.buttonStyle(.bordered)
                     }
