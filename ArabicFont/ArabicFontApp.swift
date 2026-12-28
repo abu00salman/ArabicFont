@@ -36,7 +36,7 @@ struct StickerProRoot: View {
         }
         .onOpenURL { url in
             do {
-                if ["ttf","otf","ttc"].contains(url.pathExtension.lowercased()) {
+                if ["ttf","otf","ttc","zip"].contains(url.pathExtension.lowercased()) {
                     let faces=try fonts.importFonts(url);tab=3
                     store.error=tr("تم استيراد الخطوط: ","Imported fonts: ")+faces.map(\.display).joined(separator:", ")
                 }else{

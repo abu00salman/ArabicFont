@@ -1,9 +1,35 @@
+import ZIPFoundation
 import XCTest
 import UIKit
 import CoreText
 @testable import ArabicFont
 
 final class StudioTests:XCTestCase {
+    @MainActor func testZIPFontImport() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root, withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource:"NotoKufiArabic-Regular", withExtension:"ttf"))
+        let zip = root.appendingPathComponent("fonts.ZIP")
+        let folder = root.appendingPathComponent("Fonts")
+        let library = FontLibrary(folder:folder, includeBundled:false, includeSystem:false)
+        let invalid = root.appendingPathComponent("invalid.txt")
+        try Data("not a font".utf8).write(to:invalid)
+        do {
+            let archive = try Archive(url:zip, accessMode:.create)
+            try archive.addEntry(with:"license.txt", fileURL:invalid)
+            try archive.addEntry(with:"bad.otf", fileURL:invalid)
+            try archive.addEntry(with:"خطوط/Kufi.TTF", fileURL:source, compressionMethod:.deflate)
+            try archive.addEntry(with:"copy.ttf", fileURL:source)
+        }
+        let imported = try library.importFonts(zip)
+        XCTAssertEqual(imported.map(\.id), ["NotoKufiArabic-Regular"])
+        XCTAssertEqual(try library.importFonts(zip).count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:folder.path).count, 1)
+        try Data("broken".utf8).write(to:zip)
+        XCTAssertThrowsError(try library.importFonts(zip))
+    }
+
     @MainActor func testProjectPersistenceAndUndo() throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:temp)}

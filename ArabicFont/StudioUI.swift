@@ -93,7 +93,7 @@ struct FontBrowser: View {
                     Text(tr("\(library.faces.count) خطاً متاحاً على جهازك","\(library.faces.count) fonts on your device")).font(.footnote).foregroundStyle(.secondary)
                 }.padding(18).background(StudioStyle.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:22))
                 Button { importing = true } label:{
-                    Label(tr("استيراد خط من الملفات","Import fonts from Files"),systemImage:"plus.circle.fill")
+                    Label(tr("استيراد خطوط أو ملف ZIP","Import fonts or ZIP"),systemImage:"plus.circle.fill")
                         .font(.headline).frame(maxWidth:.infinity).padding(9)
                 }.primaryGlass()
                 if !importResult.isEmpty || !importErrors.isEmpty {

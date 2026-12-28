@@ -8,12 +8,15 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
-    CURRENT_PROJECT_VERSION: 5
-    MARKETING_VERSION: 1.0.4
+    CURRENT_PROJECT_VERSION: 6
+    MARKETING_VERSION: 1.0.5
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.19
   libwebp:
     url: https://github.com/SDWebImage/libwebp-Xcode.git
     exactVersion: 1.5.0
@@ -38,6 +41,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1,2"
     dependencies:
+      - package: ZIPFoundation
       - package: libwebp
         product: libwebp
       - target: ArabicFontMessages
@@ -63,6 +67,7 @@ targets:
     platform: iOS
     sources: [Tests]
     dependencies:
+      - package: ZIPFoundation
       - target: ArabicFont
     settings:
       base:

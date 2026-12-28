@@ -64,6 +64,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>public.font</string>
+				<string>public.zip-archive</string>
 				<string>public.truetype-ttf</string>
 				<string>public.opentype-font</string>
 				<string>com.apple.truetype-collection</string>

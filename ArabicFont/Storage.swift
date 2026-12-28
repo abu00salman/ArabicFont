@@ -1,3 +1,4 @@
+import ZIPFoundation
 import Foundation
 import SwiftUI
 import UIKit
@@ -149,7 +150,53 @@ enum StudioFont {
             do { data = try Data(contentsOf:source) }
             catch { if let readError { throw readError }; if let coordinatedError { throw coordinatedError }; throw error }
         }
+        if source.pathExtension.lowercased() == "zip" || data.starts(with: [0x50,0x4b,3,4]) {
+            return try importArchive(data)
+        }
         return try importData(data, filename:source.lastPathComponent)
+    }
+
+    private func importArchive(_ data: Data) throws -> [FontFace] {
+        guard data.count <= 80_000_000 else { throw FontArchiveError.limit }
+        let archive: Archive
+        do { archive = try Archive(data: data, accessMode: .read) }
+        catch { throw FontArchiveError.unreadable }
+        var result: [FontFace] = []
+        var seen = Set<String>()
+        var budget = 100_000_000
+        var candidates = 0
+        var failure: Error?
+        for (index, entry) in archive.enumerated() {
+            guard index < 4096 else { failure = FontArchiveError.limit; break }
+            guard entry.type == .file else { continue }
+            let parts = entry.path.split(separator: "/")
+            guard let leaf = parts.last, !parts.contains("__MACOSX"), !leaf.hasPrefix("."),
+                  ["ttf","otf","ttc"].contains((String(leaf) as NSString).pathExtension.lowercased()) else { continue }
+            candidates += 1
+            guard candidates <= 256 else { failure = FontArchiveError.limit; break }
+            guard entry.uncompressedSize <= min(budget, 40_000_000) else {
+                failure = FontArchiveError.limit
+                continue
+            }
+            do {
+                var bytes = Data()
+                let crc = try archive.extract(entry) { chunk in
+                    guard chunk.count <= budget, bytes.count + chunk.count <= entry.uncompressedSize else {
+                        throw FontArchiveError.limit
+                    }
+                    budget -= chunk.count
+                    bytes.append(chunk)
+                }
+                guard crc == entry.checksum, bytes.count == entry.uncompressedSize else {
+                    throw FontArchiveError.unreadable
+                }
+                // Never write archive paths to disk. Reuse validation and duplicate handling.
+                let imported = try importData(bytes, filename: "archive-font")
+                result += imported.filter { seen.insert($0.postScript).inserted }
+            } catch { failure = error }
+        }
+        if result.isEmpty { throw failure ?? FontArchiveError.empty }
+        return result
     }
     @discardableResult func importFont(_ source: URL) throws -> FontFace {
         guard let face = try importFonts(source).first else { throw StudioError.invalidFont }; return face
@@ -343,4 +390,15 @@ struct WhatsAppPackState: Codable, Equatable {
         } catch { self.error = error.localizedDescription }
     }
     func stickerImage(_ s: StickerRecord) -> UIImage? { UIImage(contentsOfFile:stickerDir.appendingPathComponent(s.file).path) }
+}
+
+private enum FontArchiveError: LocalizedError {
+    case limit, unreadable, empty
+    var errorDescription: String? {
+        switch self {
+        case .limit: return tr("حزمة الخطوط كبيرة جدًا. جرّب تقسيمها.", "Font archive too large. Try splitting it.")
+        case .unreadable: return tr("تعذر فتح ملف ZIP. تحقق من سلامته ومن عدم تشفيره.", "Check that the ZIP is valid and unencrypted.")
+        case .empty: return tr("لم نجد خطوط TTF أو OTF أو TTC داخل ملف ZIP.", "No TTF, OTF or TTC fonts found in the ZIP.")
+        }
+    }
 }
