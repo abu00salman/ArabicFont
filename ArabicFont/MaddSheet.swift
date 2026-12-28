@@ -54,7 +54,13 @@ private final class MaddControl: NSObject, ObservableObject, UITextViewDelegate 
     }
     func refresh() {
         guard !updating, let (_,s) = target() else { return }
-        level = min(10,1+(s.split(whereSeparator: { $0 != "ـ" }).map { $0.count }.max() ?? 0))
+        var run = 0
+        var longest = 0
+        for letter in s {
+            run = letter == "ـ" ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        level = min(10, 1 + longest)
         available = level > 1 || Kashida.stretch(s,level:2) != s
     }
     func apply(_ value:Int) {
