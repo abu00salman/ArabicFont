@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +41,7 @@ jobs:
           name: StickerPro-unsigned
           path: dist/
       - name: Publish tested pre-release
+        continue-on-error: true
         if: github.ref == 'refs/heads/sticker-pro'
         env:
           GH_TOKEN: ${{ github.token }}
